@@ -1,15 +1,18 @@
 
-from agent.simple_agent import SimpleAgent
+from agent.graph_agent import GraphAgent
+from langgraph.errors import GraphRecursionError
 
 
 def main():
 
-    agent = SimpleAgent()
+    agent = GraphAgent()
 
-    print("=" * 50)
-    print("Video Intelligence Agent v0.1")
+    print("=" * 55)
+    print("Video Intelligence Agent v0.3")
+    print("LangGraph + Tool Calling + Checkpointer")
     print("输入 exit 退出")
-    print("=" * 50)
+    print("输入 reset 开启新会话")
+    print("=" * 55)
 
     while True:
 
@@ -18,15 +21,37 @@ def main():
         if user_input.lower() == "exit":
             break
 
+        if user_input.lower() == "reset":
+
+            agent.reset()
+
+            print("[System] 已开启新会话")
+
+            continue
+
         if not user_input:
             continue
 
         try:
+
             answer = agent.run(user_input)
+
             print(f"\nAgent: {answer}")
 
+        except GraphRecursionError:
+
+            print(
+                "[Error] 达到最大图执行步数，"
+                "任务可能尚未完成。"
+            )
+
+            agent.reset()
+
         except Exception as exc:
-            print(f"\n[Error] {exc}")
+
+            print(f"[Error] {exc}")
+
+            agent.reset()
 
 
 if __name__ == "__main__":
