@@ -1,39 +1,14 @@
 
 from mcp.server.fastmcp import FastMCP
 
-from tools.video_tools import (
-    get_video_info as _get_video_info,
-    extract_frames as _extract_frames,
-    extract_frame_at_timestamp as _extract_frame_at_timestamp
-)
-
-from tools.vision_tools import (
-    visual_question_answer as _visual_question_answer
-)
-
-from tools.detection_tools import (
-    detect_objects as _detect_objects
-)
-
-from tools.tracking_tools import (
-    track_objects as _track_objects
-)
-
-from tools.artifact_tools import (
-    read_detection_details as _read_detection_details
-)
-
-from retrieval.video_index import (
-    build_video_index as _build_video_index,
-    search_video as _search_video
-)
-
 mcp = FastMCP("Video Intelligence Tools")
 
 
 @mcp.tool()
 def get_video_info(video_path: str) -> dict:
     """获取指定视频的帧率、时长、总帧数和分辨率。"""
+
+    from tools.video_tools import get_video_info as _get_video_info
 
     return _get_video_info(video_path)
 
@@ -45,6 +20,8 @@ def extract_frames(
     max_frames: int = 8
 ) -> dict:
     """按照指定时间间隔提取视频帧，返回路径和时间戳。"""
+
+    from tools.video_tools import extract_frames as _extract_frames
 
     return _extract_frames(
         video_path=video_path,
@@ -59,6 +36,10 @@ def extract_frame_at_timestamp(
     timestamp_seconds: float
 ) -> dict:
     """提取指定时间戳的视频帧，用于某一时刻的视觉分析。"""
+
+    from tools.video_tools import (
+        extract_frame_at_timestamp as _extract_frame_at_timestamp
+    )
 
     return _extract_frame_at_timestamp(
         video_path=video_path,
@@ -78,6 +59,10 @@ def visual_question_answer(
     单次最多分析8张图片。
     """
 
+    from tools.vision_tools import (
+        visual_question_answer as _visual_question_answer
+    )
+
     return _visual_question_answer(
         image_paths=image_paths,
         timestamps=timestamps,
@@ -96,6 +81,8 @@ def detect_objects(
     返回目标数量、空间分布和详细结果文件。
     target_class使用英文COCO类别名称。
     """
+
+    from tools.detection_tools import detect_objects as _detect_objects
 
     return _detect_objects(
         image_path=image_path,
@@ -117,6 +104,8 @@ def track_objects(
     单次最多处理视频开头30秒。
     """
 
+    from tools.tracking_tools import track_objects as _track_objects
+
     return _track_objects(
         video_path=video_path,
         target_class=target_class,
@@ -132,6 +121,10 @@ def read_detection_details(
     limit: int = 20
 ) -> dict:
     """分页读取目标检测结果中的边界框和置信度。"""
+
+    from tools.artifact_tools import (
+        read_detection_details as _read_detection_details
+    )
 
     return _read_detection_details(
         result_file=result_file,
@@ -153,6 +146,8 @@ def build_video_index(
     返回index_id，可用于多次检索。
     单次最多索引100帧。
     """
+
+    from retrieval.video_index import build_video_index as _build_video_index
 
     return _build_video_index(
         video_path=video_path,
@@ -177,6 +172,8 @@ def search_video(
     检索结果只是候选视觉证据，
     必须进一步验证才能确认目标存在。
     """
+
+    from retrieval.video_index import search_video as _search_video
 
     return _search_video(
         index_id=index_id,
