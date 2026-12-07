@@ -1,7 +1,16 @@
 
 import json
 import time
+from tools.vision_tools import (
+    visual_question_answer as _visual_question_answer
+)
+from tools.detection_tools import (
+    detect_objects as _detect_objects
+)
 
+from tools.tracking_tools import (
+    track_objects as _track_objects
+)
 from langchain_core.tools import tool
 
 from tools.video_tools import (
@@ -38,6 +47,37 @@ def execute_with_logging(name, func, **kwargs):
         ensure_ascii=False
     )
 
+
+@tool
+def visual_question_answer(
+    image_paths: list[str],
+    timestamps: list[float],
+    question: str
+) -> str:
+    """
+    使用多模态大模型分析视频帧的视觉内容。
+
+    支持物体识别、颜色分析、场景理解、
+    位置变化分析、跨帧视觉问答。
+
+    必须先使用extract_frames获得真实图片路径
+    和对应时间戳，不得凭空生成图片路径。
+
+    单次最多分析8张图片。
+
+    Args:
+        image_paths: 已提取的视频帧图片路径列表。
+        timestamps: 每张图片对应的时间戳列表。
+        question: 需要视觉模型回答的问题。
+    """
+
+    return execute_with_logging(
+        "visual_question_answer",
+        _visual_question_answer,
+        image_paths=image_paths,
+        timestamps=timestamps,
+        question=question
+    )
 
 @tool
 def get_video_info(video_path: str) -> str:
@@ -80,7 +120,77 @@ def extract_frames(
     )
 
 
+@tool
+def detect_objects(
+    image_path: str,
+    conf: float = 0.25,
+    target_class: str = "all"
+) -> str:
+    """
+    使用YOLO检测图片中的物体。
+
+    返回目标类别、数量、置信度、
+    精确边界框坐标和可视化图片路径。
+
+    必须使用extract_frames返回的真实图片路径。
+
+    支持COCO预训练类别。
+    不支持行为理解或跨帧目标去重。
+
+    Args:
+        image_path: 已提取的视频帧路径。
+        conf: 检测置信度阈值。
+        target_class: 英文COCO类别名称，
+            如car、person、truck，all代表全部类别。
+    """
+
+    return execute_with_logging(
+        "detect_objects",
+        _detect_objects,
+        image_path=image_path,
+        conf=conf,
+        target_class=target_class
+    )
+
+
+@tool
+def track_objects(
+    video_path: str,
+    target_class: str = "all",
+    max_seconds: float = 10.0,
+    conf: float = 0.1
+) -> str:
+    """
+    使用YOLO和ByteTrack进行视频多目标跟踪。
+
+    支持跨帧目标关联、Track ID去重、
+    目标数量估计、位置变化及轨迹分析。
+
+    从视频起始位置连续分析指定时长。
+    不需要提前调用extract_frames。
+
+    Args:
+        video_path: 视频文件名或路径。
+        target_class: 英文COCO类别，
+            如car、person、truck或all。
+        max_seconds: 分析时长，最多30秒。
+        conf: 检测置信度阈值。
+    """
+
+    return execute_with_logging(
+        "track_objects",
+        _track_objects,
+        video_path=video_path,
+        target_class=target_class,
+        max_seconds=max_seconds,
+        conf=conf
+    )
+
+
 TOOLS = [
     get_video_info,
-    extract_frames
+    extract_frames,
+    visual_question_answer,
+    detect_objects,
+    track_objects
 ]
