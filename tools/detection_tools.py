@@ -2,7 +2,7 @@
 from pathlib import Path
 from collections import Counter
 from uuid import uuid4
-
+import json
 import cv2
 
 from models.detector import get_detector
@@ -10,6 +10,68 @@ from tools.path_utils import PROJECT_ROOT, OUTPUT_ROOT
 
 
 FRAME_ROOT = (OUTPUT_ROOT / "frames").resolve()
+
+
+def calculate_spatial_distribution(
+    detections: list,
+    width: int,
+    height: int,
+    rows: int = 3,
+    cols: int = 3
+) -> dict:
+
+    grid = [
+        [0 for _ in range(cols)]
+        for _ in range(rows)
+    ]
+
+    horizontal = [0] * cols
+    vertical = [0] * rows
+
+    for item in detections:
+
+        x1, y1, x2, y2 = item["bbox"]
+
+        cx = (x1 + x2) / 2
+        cy = (y1 + y2) / 2
+
+        col = min(
+            cols - 1,
+            max(0, int(cx / width * cols))
+        )
+
+        row = min(
+            rows - 1,
+            max(0, int(cy / height * rows))
+        )
+
+        grid[row][col] += 1
+
+        horizontal[col] += 1
+        vertical[row] += 1
+
+    total = len(detections)
+
+    assert sum(map(sum, grid)) == total
+
+    return {
+        "grid": grid,
+        "rows": rows,
+        "cols": cols,
+        "row_labels": ["上", "中", "下"],
+        "col_labels": ["左", "中", "右"],
+        "horizontal_counts": {
+            "left": horizontal[0],
+            "center": horizontal[1],
+            "right": horizontal[2]
+        },
+        "vertical_counts": {
+            "top": vertical[0],
+            "middle": vertical[1],
+            "bottom": vertical[2]
+        },
+        "total_objects": total
+    }
 
 
 def detect_objects(
@@ -104,14 +166,43 @@ def detect_objects(
     if not cv2.imwrite(str(output_path), canvas):
         raise RuntimeError("检测结果图片保存失败")
 
-    return {
-        "image_path": image_path,
-        "target_class": target_class,
-        "total_objects": len(detections),
-        "class_counts": class_counts,
-        "detections": detections[:100],
-        "detections_truncated": len(detections) > 100,
-        "annotated_image": str(
-            output_path.relative_to(PROJECT_ROOT)
+    height, width = canvas.shape[:2]
+
+    spatial_distribution = (
+        calculate_spatial_distribution(
+            detections,
+            width,
+            height
         )
-    }
+    )
+
+    result_path = output_path.with_suffix(".json")
+
+    with result_path.open(
+        "w", encoding="utf-8"
+    ) as f:
+
+        json.dump(
+            {
+                "image_path": image_path,
+                "detections": detections,
+                "spatial_distribution": spatial_distribution
+            },
+            f,
+            ensure_ascii=False,
+            indent=2
+        )
+
+    return {
+    "image_path": image_path,
+    "target_class": target_class,
+    "total_objects": len(detections),
+    "class_counts": class_counts,
+    "spatial_distribution": spatial_distribution,
+    "annotated_image": str(
+        output_path.relative_to(PROJECT_ROOT)
+    ),
+    "detection_result_file": str(
+        result_path.relative_to(PROJECT_ROOT)
+    )
+}

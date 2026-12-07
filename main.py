@@ -8,8 +8,8 @@ def main():
     agent = GraphAgent()
 
     print("=" * 55)
-    print("Video Intelligence Agent v0.5")
-    print("LangGraph + VLM + YOLO + ByteTrack")
+    print("Video Intelligence Agent v0.6")
+    print("Multi-Expert Agent + Artifact Management")
     print("输入 exit 退出")
     print("输入 reset 开启新会话")
     print("=" * 55)

@@ -17,6 +17,13 @@ from tools.video_tools import (
     get_video_info as _get_video_info,
     extract_frames as _extract_frames
 )
+from tools.video_tools import (
+    extract_frame_at_timestamp as _extract_frame_at_timestamp
+)
+
+from tools.artifact_tools import (
+    read_detection_details as _read_detection_details
+)
 
 
 def execute_with_logging(name, func, **kwargs):
@@ -186,11 +193,65 @@ def track_objects(
         conf=conf
     )
 
+@tool
+def extract_frame_at_timestamp(
+    video_path: str,
+    timestamp_seconds: float
+) -> str:
+    """
+    提取视频指定时间戳对应的单帧图像。
+
+    当用户要求分析第几秒、某一时刻的目标数量、
+    目标位置或视觉内容时，优先使用此工具。
+
+    Args:
+        video_path: 视频文件名或路径。
+        timestamp_seconds: 指定时间，单位秒。
+    """
+
+    return execute_with_logging(
+        "extract_frame_at_timestamp",
+        _extract_frame_at_timestamp,
+        video_path=video_path,
+        timestamp_seconds=timestamp_seconds
+    )
+
+
+@tool
+def read_detection_details(
+    result_file: str,
+    offset: int = 0,
+    limit: int = 20
+) -> str:
+    """
+    按需读取目标检测的详细结果。
+
+    当用户明确需要每个目标的边界框、
+    置信度等详细信息时使用。
+
+    只需要数量和空间分布时不需要调用。
+
+    Args:
+        result_file: 目标检测返回的JSON文件路径。
+        offset: 读取起始位置。
+        limit: 最大读取数量。
+    """
+
+    return execute_with_logging(
+        "read_detection_details",
+        _read_detection_details,
+        result_file=result_file,
+        offset=offset,
+        limit=limit
+    )
+
 
 TOOLS = [
     get_video_info,
     extract_frames,
     visual_question_answer,
     detect_objects,
-    track_objects
+    track_objects,
+    extract_frame_at_timestamp,
+    read_detection_details
 ]

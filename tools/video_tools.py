@@ -52,6 +52,93 @@ def get_video_info(video_path: str) -> dict:
         cap.release()
 
 
+def extract_frame_at_timestamp(
+    video_path: str,
+    timestamp_seconds: float
+) -> dict:
+
+    if not math.isfinite(timestamp_seconds):
+        raise ValueError("无效时间戳")
+
+    if timestamp_seconds < 0:
+        raise ValueError("时间戳不能小于0")
+
+    path = resolve_video_path(video_path)
+
+    cap = cv2.VideoCapture(str(path))
+
+    try:
+
+        if not cap.isOpened():
+            raise RuntimeError("无法打开视频")
+
+        fps = cap.get(cv2.CAP_PROP_FPS)
+
+        total_frames = int(
+            cap.get(cv2.CAP_PROP_FRAME_COUNT)
+        )
+
+        if not math.isfinite(fps) or fps <= 0:
+            raise RuntimeError("无效视频帧率")
+
+        duration = total_frames / fps
+
+        if timestamp_seconds >= duration:
+            raise ValueError(
+                f"时间戳超出视频范围，"
+                f"视频时长为{duration:.3f}秒"
+            )
+
+        frame_index = min(
+            round(timestamp_seconds * fps),
+            total_frames - 1
+        )
+
+        cap.set(
+            cv2.CAP_PROP_POS_FRAMES,
+            frame_index
+        )
+
+        success, frame = cap.read()
+
+        if not success:
+            raise RuntimeError("指定帧读取失败")
+
+        output_dir = (
+            OUTPUT_ROOT / "frames" /
+            f"{path.stem}_{uuid4().hex[:8]}"
+        )
+
+        output_dir.mkdir(
+            parents=True,
+            exist_ok=True
+        )
+
+        image_path = output_dir / (
+            f"frame_{frame_index:06d}.jpg"
+        )
+
+        if not cv2.imwrite(str(image_path), frame):
+            raise RuntimeError("图片保存失败")
+
+        return {
+            "video_path": str(
+                path.relative_to(PROJECT_ROOT)
+            ),
+            "requested_timestamp": timestamp_seconds,
+            "timestamp_seconds": round(
+                frame_index / fps, 3
+            ),
+            "frame_index": frame_index,
+            "image_path": str(
+                image_path.relative_to(PROJECT_ROOT)
+            )
+        }
+
+    finally:
+        cap.release()
+
+
 def extract_frames(
     video_path: str,
     interval_seconds: float = 1.0,
