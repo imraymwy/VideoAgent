@@ -14,8 +14,8 @@ async def main():
         agent = MCPAgent(tools)
 
         print("=" * 55)
-        print("Video Intelligence Agent v0.7")
-        print("LangGraph + MCP + Multi-Expert Tools")
+        print("Video Intelligence Agent v0.8")
+        print("LangGraph + MCP + Multimodal RAG")
         print("输入 exit 退出")
         print("输入 reset 开启新会话")
         print("=" * 55)

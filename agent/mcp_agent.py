@@ -24,7 +24,7 @@ from langgraph.checkpoint.memory import (
 )
 
 from models.langchain_llm import create_llm
-from agent.graph_agent import SYSTEM_PROMPT
+from config.prompts import SYSTEM_PROMPT
 
 
 class MCPAgent:

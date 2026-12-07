@@ -23,6 +23,10 @@ from tools.artifact_tools import (
     read_detection_details as _read_detection_details
 )
 
+from retrieval.video_index import (
+    build_video_index as _build_video_index,
+    search_video as _search_video
+)
 
 mcp = FastMCP("Video Intelligence Tools")
 
@@ -133,6 +137,51 @@ def read_detection_details(
         result_file=result_file,
         offset=offset,
         limit=limit
+    )
+
+
+@mcp.tool()
+def build_video_index(
+    video_path: str,
+    interval_seconds: float = 1.0,
+    max_frames: int = 100
+) -> dict:
+    """
+    使用CLIP和FAISS为视频构建多模态向量索引。
+
+    适用于后续文本到视频帧的语义检索。
+    返回index_id，可用于多次检索。
+    单次最多索引100帧。
+    """
+
+    return _build_video_index(
+        video_path=video_path,
+        interval_seconds=interval_seconds,
+        max_frames=max_frames
+    )
+
+
+@mcp.tool()
+def search_video(
+    index_id: str,
+    query: str,
+    top_k: int = 5
+) -> dict:
+    """
+    根据自然语言语义检索相关视频帧。
+
+    query应使用简洁的英文视觉描述。
+    例如a red car或people walking。
+
+    返回相似度、图片路径和时间戳。
+    检索结果只是候选视觉证据，
+    必须进一步验证才能确认目标存在。
+    """
+
+    return _search_video(
+        index_id=index_id,
+        query=query,
+        top_k=top_k
     )
 
 
