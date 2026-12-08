@@ -99,6 +99,7 @@ class StateManager:
         if (
             result is None
             or "error" in result
+            or result.get("status") == "error"
         ):
             return records, active_video
 
@@ -192,6 +193,56 @@ class StateManager:
                     detection,
                     "detection_result_file"
                 )
+
+                active_video = source
+
+        elif tool_name == "visual_question_answer":
+
+            image_paths = result.get(
+                "image_paths", []
+            )
+
+            source_videos = set()
+
+            unresolved_paths = []
+
+            for image_path in image_paths:
+
+                source, frame = self.find_frame(
+                    records,
+                    image_path
+                )
+
+                if source and frame:
+
+                    source_videos.add(source)
+
+                else:
+
+                    unresolved_paths.append(
+                        image_path
+                    )
+
+            if (
+                len(source_videos) == 1
+                and not unresolved_paths
+                and result.get(
+                    "observation_count", 0
+                ) > 0
+            ):
+
+                # 所有输入图片都属于同一个已知视频。
+                active_video = next(
+                    iter(source_videos)
+                )
+
+            elif (
+                len(source_videos) > 1
+                or unresolved_paths
+            ):
+
+                # 多视频或来源不明确，不能任意指定当前视频。
+                active_video = ""
 
         elif tool_name == "build_video_index":
 

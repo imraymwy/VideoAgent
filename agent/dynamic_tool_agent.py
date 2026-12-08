@@ -1,17 +1,11 @@
-
+import json
 import os
 import time
-import asyncio
 from uuid import uuid4
 from agent.state_manager import StateManager
 from agent.context_builder import ContextBuilder
-from agent.context_selector import (
-    build_retrieval_query,
-    build_state_aware_query
-)
 from langchain_core.messages import (
     HumanMessage,
-    SystemMessage,
     ToolMessage
 )
 
@@ -35,27 +29,34 @@ from config.prompts import SYSTEM_PROMPT
 
 from retrieval.tool_retriever import ToolRetriever
 
-from tools.meta_tools import request_more_tools
+from tools.meta_tools import tool_search, load_tools
 
 from agent.tool_state import ToolAgentState
 
 
 DYNAMIC_PROMPT = """
-当前仅开放部分与任务相关的工具。
+【Dynamic Tool Discovery】
+The tool catalog describes available capabilities, not callable functions.
+Only tools listed in Currently Callable Tools and provided as function schemas
+can be executed in this step.
+- Use an already callable tool directly when suitable.
+- If exact tool names are known but not loaded, use load_tools(names).
+- If tool names are unknown, use tool_search with concise capability keywords,
+  preferably in English for English tool descriptions.
+- Load multiple known tools together when appropriate.
+- Newly loaded tools are callable only in the next step.
+- Never guess parameters of an unloaded tool.
 
-如果当前工具不足以完成用户任务，
-调用request_more_tools请求更多工具。
-
-不要仅因为某个工具没有出现在当前候选集合中，
-就断言系统不支持该功能。
-
-先执行已有且必要的工具，
-根据结果决定是否需要扩展其他工具。
-
-对于不需要工具的普通问题，可以直接回答。
-
-如果要查询系统全部可用工具，
-可以调用request_more_tools获取完整工具集合。
+【Execution Policy】
+Choose tools according to task requirements, available evidence and efficiency.
+Consider batch operations when multiple similar operations are required.
+Reuse valid artifacts. A file path is not evidence of its contents.
+Acquire missing evidence rather than inventing data.
+Do not repeat operations that cannot provide new evidence.
+Respect requested scope and actual timestamps returned by tools.
+If a tool fails, inspect the error and revise the action.
+Ordinary conversations require no tool calls.
+Respond in the user's language.
 """
 
 
@@ -83,16 +84,40 @@ class DynamicToolAgent:
                 "true"
             ).lower() == "true"
         )
+        self.enable_catalog = (
+            os.getenv("ENABLE_TOOL_CATALOG", "true").lower() == "true"
+        )
+
+        self.enable_auto_recovery = (
+            os.getenv(
+                "ENABLE_AUTO_SCHEMA_RECOVERY",
+                "true"
+            ).lower() == "true"
+        )
+
         self.context_builder = ContextBuilder(
             history_turns=1
         )
 
-        self.max_expansions = 2
+        if len(self.tool_map) != len(self.tools):
+            raise ValueError("Duplicate registered tool names")
+
+        if self.enable_retrieval:
+            reserved = {tool_search.name, load_tools.name}
+            conflicts = reserved.intersection(self.tool_map)
+            if conflicts:
+                raise ValueError(f"Reserved tool names: {sorted(conflicts)}")
 
         self.retriever = (
             ToolRetriever(tools)
             if self.enable_retrieval
             else None
+        )
+
+        self.tool_catalog = (
+            self.build_tool_catalog()
+            if self.enable_retrieval and self.enable_catalog
+            else ""
         )
 
         self.tool_node = ToolNode(
@@ -106,62 +131,18 @@ class DynamicToolAgent:
 
         self.reset()
 
+    def build_tool_catalog(self) -> str:
+        """Build the persistent metadata view from the registered tool descriptions."""
+        entries = []
+        for name, tool in sorted(self.tool_map.items()):
+            description = (tool.description or "").strip()
+            summary = description.splitlines()[0] if description else ""
+            entries.append({"name": name, "summary": summary})
+        return "【工具目录】\n" + json.dumps(entries, ensure_ascii=False)
+
     def reset(self):
 
         self.thread_id = uuid4().hex
-
-    async def retrieve_node(
-        self,
-        state: ToolAgentState
-    ):
-
-        print("\n[Node] Tool Retriever")
-
-        query = state["current_query"]
-
-        if not self.enable_retrieval:
-
-            names = list(self.tool_map)
-
-        else:
-
-            # 普通对话中的指代和追问，
-            # 可能需要参考上一轮用户任务。
-            humans = [
-                msg for msg in state["messages"]
-                if isinstance(msg, HumanMessage)
-            ]
-
-            previous_query = ""
-
-            if len(humans) >= 2:
-
-                previous = humans[-2].content
-
-                if isinstance(previous, str):
-                    previous_query = previous
-
-            retrieval_query = build_state_aware_query(
-                current_query=query,
-                records=state.get("video_records", {}),
-                active_video=state.get("active_video", "")
-            )
-
-            selected = await asyncio.to_thread(
-                self.retriever.retrieve,
-                retrieval_query,
-                self.top_k
-            )
-
-            names = [
-                tool.name
-                for tool in selected
-            ]
-
-        return {
-            "selected_tool_names": names,
-            "expansion_count": 0
-        }
 
     async def agent_node(
         self,
@@ -172,15 +153,13 @@ class DynamicToolAgent:
 
         selected = [
             self.tool_map[name]
-            for name in state["selected_tool_names"]
+            for name in state.get("selected_tool_names", [])
         ]
 
         active_tools = list(selected)
 
         if self.enable_retrieval:
-            active_tools.append(
-                request_more_tools
-            )
+            active_tools.extend([tool_search, load_tools])
 
         print(
             "[Active Tools]",
@@ -200,7 +179,13 @@ class DynamicToolAgent:
         prompt = SYSTEM_PROMPT
 
         if self.enable_retrieval:
-            prompt += DYNAMIC_PROMPT
+            prompt += "\n" + DYNAMIC_PROMPT
+            if self.enable_catalog:
+                prompt += "\n" + self.tool_catalog
+            prompt += (
+                "\n\n【Currently Callable Tools】\n"
+                + json.dumps([tool.name for tool in active_tools], ensure_ascii=False)
+            )
 
         messages = self.context_builder.build(
             state,
@@ -257,12 +242,8 @@ class DynamicToolAgent:
         calls = state["messages"][-1].tool_calls
 
         names = list(
-            state["selected_tool_names"]
+            state.get("selected_tool_names", [])
         )
-
-        expansion_count = state[
-            "expansion_count"
-        ]
 
         allowed_names = set(names)
 
@@ -274,85 +255,164 @@ class DynamicToolAgent:
 
             name = call["name"]
 
-            # Meta Tool由Agent本地处理。
-            if name == "request_more_tools":
-
-                if not self.enable_retrieval:
-
-                    content = "动态扩展未启用"
-
-                else:
-
-                    expansion_count += 1
-
-                    query = call["args"].get(
-                        "query", ""
-                    )
-
-                    if (
-                        expansion_count
-                        >= self.max_expansions
-                        or not query.strip()
-                    ):
-
-                        # 最终回退至全量工具。
-                        names = list(
-                            self.tool_map
-                        )
-
-                    else:
-
-                        candidates = await asyncio.to_thread(
-                            self.retriever.retrieve,
-                            query=query,
-                            top_k=1,
-                            expand=False,
-                            exclude_names=names
-                        )
-
-                        names = list(
-                            dict.fromkeys(
-                                names + [
-                                    t.name
-                                    for t in candidates
-                                ]
-                            )
-                        )
-
-                    content = (
-                        "Updated available tools: "
-                        + ", ".join(names)
-                    )
-
-                    print(
-                        "[Tool Expansion]",
-                        names
-                    )
-
-                results.append(
-                    ToolMessage(
-                        content=content,
-                        tool_call_id=call["id"],
-                        name=name
-                    )
+            # Meta tools are handled locally, never sent to the MCP server.
+            if self.enable_retrieval and name == tool_search.name:
+                query = call["args"].get("query")
+                valid = isinstance(query, str) and bool(query.strip())
+                candidates = (
+                    self.retriever.retrieve(query, self.top_k) if valid else []
                 )
+                matches = []
+                for tool in candidates:
+                    already_loaded = tool.name in names
+                    if not already_loaded:
+                        names.append(tool.name)
+                    matches.append({
+                        "type": "tool_reference",
+                        "tool_name": tool.name,
+                        "status": "already_loaded" if already_loaded else "newly_loaded",
+                        "callable_from": "current_step" if tool.name in allowed_names else "next_step",
+                    })
+                payload = {
+                    "status": "invalid_query" if not valid else (
+                        "success" if matches else "no_matches"
+                    ),
+                    "matches": matches,
+                }
+                results.append(ToolMessage(
+                    content=json.dumps(payload, ensure_ascii=False),
+                    tool_call_id=call["id"],
+                    name=name,
+                    status="success" if valid else "error",
+                ))
+
+            elif self.enable_retrieval and name == load_tools.name:
+                requested = call["args"].get("names")
+                valid = isinstance(requested, list) and bool(requested) and all(
+                    isinstance(item, str) and bool(item.strip()) for item in requested
+                )
+                newly_loaded, already_loaded, unknown = [], [], []
+                if valid:
+                    for requested_name in dict.fromkeys(requested):
+                        if requested_name not in self.tool_map:
+                            unknown.append(requested_name)
+                        elif requested_name in names:
+                            already_loaded.append(requested_name)
+                        else:
+                            names.append(requested_name)
+                            newly_loaded.append(requested_name)
+                success = bool(newly_loaded or already_loaded)
+                payload = {
+                    "status": (
+                        "invalid_arguments" if not valid else
+                        "partial_success" if unknown and success else
+                        "success" if success else "no_valid_tools"
+                    ),
+                    "newly_loaded": newly_loaded,
+                    "already_loaded": already_loaded,
+                    "unknown_tools": unknown,
+                    "callable_from": "next_step",
+                }
+                results.append(ToolMessage(
+                    content=json.dumps(payload, ensure_ascii=False),
+                    tool_call_id=call["id"],
+                    name=name,
+                    status="success" if success else "error",
+                ))
 
             elif name in allowed_names:
-
                 normal_calls.append(call)
 
             else:
+                # Case 1:
+                # 工具已经注册，但当前轮次尚未加载 Schema。
+                if (
+                    self.enable_retrieval
+                    and name in self.tool_map
+                ):
 
-                # 禁止执行未开放的工具。
+                    if self.enable_auto_recovery:
+
+                        # 自动开放工具，但不执行本次调用。
+                        if name not in names:
+                            names.append(name)
+
+                        print(
+                            f"[Auto Schema Recovery] "
+                            f"Loaded {name}"
+                        )
+
+                        error = {
+                            "status": "error",
+                            "error_type": "tool_schema_recovered",
+                            "tool_name": name,
+                            "schema_loaded": True,
+                            "executed": False,
+                            "callable_from": "next_step",
+                            "message": (
+                                "The tool was not callable in "
+                                "the current step. Its schema "
+                                "has now been loaded automatically. "
+                                "Retry the tool using its actual "
+                                "parameter definitions in the "
+                                "next step."
+                            )
+                        }
+
+                    else:
+
+                        # 保留原来的手动恢复机制，
+                        # 用于后续消融实验。
+                        error = {
+                            "status": "error",
+                            "error_type": "tool_not_loaded",
+                            "tool_name": name,
+                            "schema_loaded": False,
+                            "executed": False,
+                            "message": (
+                                "The tool exists but was not "
+                                "callable in this step."
+                            ),
+                            "suggested_action": {
+                                "tool": "load_tools",
+                                "arguments": {
+                                    "names": [name]
+                                }
+                            }
+                        }
+
+                # Case 2:
+                # 工具不存在，禁止加载和执行。
+                else:
+
+                    error = {
+                        "status": "error",
+                        "error_type": "unknown_tool",
+                        "tool_name": name,
+                        "executed": False,
+                        "message": (
+                            "The requested tool is not registered."
+                        )
+                    }
+
+                    if self.enable_retrieval:
+
+                        error["suggested_action"] = {
+                            "tool": "tool_search",
+                            "arguments": {
+                                "query": name
+                            }
+                        }
+
                 results.append(
                     ToolMessage(
-                        content=(
-                            f"Tool {name} is not "
-                            "available in current "
-                            "candidate set."
+                        content=json.dumps(
+                            error,
+                            ensure_ascii=False
                         ),
                         tool_call_id=call["id"],
-                        name=name
+                        name=name,
+                        status="error"
                     )
                 )
 
@@ -369,6 +429,9 @@ class DynamicToolAgent:
                 )
             else:
                 results.extend(output)
+
+        call_order = {call["id"]: i for i, call in enumerate(calls)}
+        results.sort(key=lambda msg: call_order.get(msg.tool_call_id, len(calls)))
 
         for message in results:
 
@@ -393,7 +456,7 @@ class DynamicToolAgent:
 
         for message in results:
 
-            if getattr(message, "status", None) == "error":
+            if message.name not in allowed_names or getattr(message, "status", None) == "error":
                 continue
 
             tool_name = call_map.get(
@@ -424,7 +487,6 @@ class DynamicToolAgent:
         return {
             "messages": results,
             "selected_tool_names": names,
-            "expansion_count": expansion_count,
             "video_records": memory_state["video_records"],
             "active_video": memory_state["active_video"],
             "tool_calls": state.get("tool_calls", 0)
@@ -439,11 +501,6 @@ class DynamicToolAgent:
         )
 
         builder.add_node(
-            "retrieve",
-            self.retrieve_node
-        )
-
-        builder.add_node(
             "agent",
             self.agent_node
         )
@@ -453,15 +510,7 @@ class DynamicToolAgent:
             self.execute_node
         )
 
-        builder.add_edge(
-            START,
-            "retrieve"
-        )
-
-        builder.add_edge(
-            "retrieve",
-            "agent"
-        )
+        builder.add_edge(START, "agent")
 
         builder.add_conditional_edges(
             "agent",
@@ -502,6 +551,7 @@ class DynamicToolAgent:
                         content=user_input
                     )
                 ],
+                **({} if self.enable_retrieval else {"selected_tool_names": list(self.tool_map)}),
                 "current_query": user_input
             },
             config=config

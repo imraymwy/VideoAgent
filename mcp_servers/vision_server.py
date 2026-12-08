@@ -2,12 +2,21 @@
 from mcp.server.fastmcp import FastMCP
 from typing import Annotated
 from pydantic import Field
+
 mcp = FastMCP("Video Intelligence Tools")
 
 
 @mcp.tool()
 def get_video_info(video_path: str) -> dict:
-    """获取指定视频的帧率、时长、总帧数和分辨率。"""
+    """
+    Retrieve video metadata, including duration, FPS, frame count and resolution.
+
+    Use when video properties or valid temporal ranges are needed.
+
+    Returns video metadata without performing visual inference.
+
+    Does not analyze visual content or identify objects.
+    """
 
     from tools.video_tools import get_video_info as _get_video_info
 
@@ -20,7 +29,25 @@ def extract_frames(
     interval_seconds: float = 1.0,
     max_frames: int = 8
 ) -> dict:
-    """按照指定时间间隔提取视频帧，返回路径和时间戳。"""
+    """
+    Batch extract multiple video frames at regular temporal intervals.
+
+    Use for multi-frame sampling, scene inspection and
+    visual analysis across multiple timestamps.
+
+    Args:
+        video_path: Input video file path.
+        interval_seconds: Time interval between sampled frames.
+        max_frames: Maximum number of frames to extract.
+
+    Returns image paths, frame indices and actual timestamps.
+
+    Sampling does not guarantee that every video frame
+    or every event is covered.
+
+    This tool extracts images but does not interpret
+    their visual content.
+    """
 
     from tools.video_tools import extract_frames as _extract_frames
 
@@ -36,7 +63,25 @@ def extract_frame_at_timestamp(
     video_path: str,
     timestamp_seconds: float
 ) -> dict:
-    """提取指定时间戳的视频帧，用于某一时刻的视觉分析。"""
+    """
+    Extract a single video frame corresponding to a specified timestamp.
+
+    Use for visual analysis at a particular moment.
+
+    Args:
+        video_path: Input video file path.
+        timestamp_seconds: Requested timestamp in seconds.
+
+    Returns the image path, frame index, requested
+    timestamp and actual extracted timestamp.
+
+    The actual timestamp may differ slightly from
+    the requested timestamp due to discrete frame sampling.
+
+    Use the returned actual timestamp as evidence.
+
+    This tool does not perform visual inference.
+    """
 
     from tools.video_tools import (
         extract_frame_at_timestamp as _extract_frame_at_timestamp
@@ -55,9 +100,48 @@ def visual_question_answer(
     question: str
 ) -> dict:
     """
-    调用多模态大模型进行视觉问答。
-    支持场景、颜色、形状和行为语义分析。
-    单次最多分析8张图片。
+    Open-ended visual understanding and verification of colors, shapes, attributes, scenes and semantic concepts.
+
+    Uses a multimodal large language model to answer
+    natural-language questions about one or multiple images.
+
+    Suitable for:
+    - Visual verification of text-described concepts.
+    - Color, shape and appearance analysis.
+    - Scene understanding and spatial relationships.
+    - Comparing visual content across multiple frames.
+    - Recognizing concepts outside fixed detection categories.
+
+    Args:
+        image_paths: Paths of images to analyze.
+        timestamps: Actual timestamps corresponding to images.
+        question: Natural-language visual question.
+
+    Supports up to 8 images in one request.
+
+    Image paths and timestamps must correspond in order.
+
+    Returns structured per-frame visual observations,
+    an overall summary, evidence coverage statistics,
+    missing frame IDs and model usage statistics.
+
+    Observation statuses:
+    - answered: the model provided a definite answer.
+    - uncertain: available visual evidence is insufficient.
+
+    The input_count field is the number of supplied images.
+    The answered_count field is the number of definite
+    per-frame answers.
+
+    Missing or uncertain observations are not confirmed
+    negative results.
+
+    Limitations:
+    - Visual answers may contain estimation or reasoning errors.
+    - Does not guarantee precise detector-generated bounding boxes.
+    - Object counts may be approximate.
+    - Conclusions apply only to the provided images.
+    - Sparse observations cannot establish continuous temporal behavior.
     """
 
     from tools.vision_tools import (
@@ -78,9 +162,35 @@ def detect_objects(
     target_class: str = "all"
 ) -> dict:
     """
-    使用YOLO进行单帧目标检测。
-    返回目标数量、空间分布和详细结果文件。
-    target_class使用英文COCO类别名称。
+    Closed-set YOLO object detection and counting for supported COCO categories only, not arbitrary colors, shapes or semantic concepts.
+
+    Suitable for detecting, counting and localizing objects
+    belonging to supported categories, such as person,
+    car, bicycle and dog.
+
+    Args:
+        image_path: Path of a single input image.
+        conf: Detection confidence threshold.
+        target_class: Supported English COCO class name or "all".
+
+    Returns:
+    - Detected object count.
+    - Class-wise counts.
+    - Spatial distribution.
+    - Annotated image path.
+    - Detailed detection result JSON path.
+
+    Limitations:
+    - Only supports the detector's predefined categories.
+    - Does not recognize arbitrary geometric shapes,
+      colors, attributes or open-ended descriptions.
+    - target_class="all" means all supported categories,
+      not all objects or concepts visible in the image.
+    - Unsupported categories cannot be enabled by
+      changing synonyms or selecting "all".
+    - Zero detections do not establish the absence
+      of unsupported visual concepts.
+    - Detection results are model predictions, not ground truth.
     """
 
     from tools.detection_tools import detect_objects as _detect_objects
@@ -100,9 +210,33 @@ def track_objects(
     conf: float = 0.1
 ) -> dict:
     """
-    使用YOLO和ByteTrack进行多目标跟踪。
-    返回轨迹数量和运动信息。
-    单次最多处理视频开头30秒。
+    Multi-object tracking and trajectory analysis for supported COCO categories over consecutive video frames.
+
+    Uses YOLO and ByteTrack to associate detected
+    objects across frames.
+
+    Suitable for:
+    - Cross-frame object association.
+    - Object trajectories and movement analysis.
+    - First and last appearance timestamps.
+    - Counting distinct tracked identities.
+
+    Args:
+        video_path: Input video file path.
+        target_class: Supported English COCO category or "all".
+        max_seconds: Duration to analyze from the video beginning.
+        conf: Detection confidence threshold.
+
+    Returns track summaries, temporal information,
+    movement information and a full trajectory file path.
+
+    Limitations:
+    - Supports only predefined detector categories.
+    - Analyzes at most the first 30 seconds.
+    - Unique track count is not the object count
+      at a particular timestamp.
+    - Track summaries are not single-frame bounding box lists.
+    - Tracking identities may contain association errors.
     """
 
     from tools.tracking_tools import track_objects as _track_objects
@@ -115,20 +249,22 @@ def track_objects(
     )
 
 
-
 @mcp.tool()
 def read_detection_details(
     result_file: Annotated[
         str,
         Field(
-            description="已有检测结果JSON文件路径"
+            description=(
+                "Path of an existing detection result JSON file, "
+                "not an image, video or tracking result file."
+            )
         )
     ],
     offset: Annotated[
         int,
         Field(
             ge=0,
-            description="分页起始位置"
+            description="Starting offset for pagination."
         )
     ] = 0,
     limit: Annotated[
@@ -136,17 +272,31 @@ def read_detection_details(
         Field(
             ge=1,
             le=50,
-            description="单页读取数量，最大50"
+            description="Maximum number of records per page, up to 50."
         )
     ] = 20
 ) -> dict:
     """
-    读取已有检测结果的详细边界框及置信度。
+    Read exact bounding boxes, class labels and confidence scores from an existing detection result JSON artifact without rerunning inference.
 
-    bbox格式为[x1, y1, x2, y2]。
+    Suitable for accessing detailed object detection
+    records that are not included in summary observations.
 
-    如果has_more为true，继续分页读取，
-    直到获取用户需要的全部结果。
+    Returns individual detection records, including
+    class, confidence and bounding box coordinates.
+
+    Bounding box format: [x1, y1, x2, y2].
+
+    Pagination:
+    - offset specifies the starting record.
+    - limit specifies the maximum records per request.
+    - If has_more is true, read additional pages
+      when required by the user.
+
+    Limitations:
+    - Requires an existing compatible detection result file.
+    - Does not perform object detection.
+    - Does not support arbitrary JSON files or tracking artifacts.
     """
 
     from tools.artifact_tools import (
@@ -160,7 +310,6 @@ def read_detection_details(
     )
 
 
-
 @mcp.tool()
 def build_video_index(
     video_path: str,
@@ -168,14 +317,32 @@ def build_video_index(
     max_frames: int = 100
 ) -> dict:
     """
-    使用CLIP和FAISS为视频构建多模态向量索引。
+    Build a reusable CLIP and FAISS multimodal video index for natural-language frame retrieval.
 
-    适用于后续文本到视频帧的语义检索。
-    返回index_id，可用于多次检索。
-    单次最多索引100帧。
+    Samples video frames and encodes their visual content
+    into a searchable embedding space.
+
+    Args:
+        video_path: Input video file path.
+        interval_seconds: Temporal sampling interval.
+        max_frames: Maximum number of indexed frames.
+
+    Returns index_id, indexed frame count,
+    embedding dimension and temporal coverage.
+
+    An existing compatible index can support multiple
+    semantic queries without rebuilding.
+
+    Limitations:
+    - Indexes at most 100 sampled frames per request.
+    - Does not index every frame unless sampling covers them.
+    - Does not itself confirm the presence of a specific concept.
+    - Events between sampled frames may be missed.
     """
 
-    from retrieval.video_index import build_video_index as _build_video_index
+    from retrieval.video_index import (
+        build_video_index as _build_video_index
+    )
 
     return _build_video_index(
         video_path=video_path,
@@ -191,14 +358,40 @@ def search_video(
     top_k: int = 5
 ) -> dict:
     """
-    根据自然语言语义检索相关视频帧。
+    Retrieve semantically relevant video frames using natural-language queries; returns ranked candidates rather than verified detections.
 
-    query应使用简洁的英文视觉描述。
-    例如a red car或people walking。
+    Searches an existing multimodal video index for
+    frames matching a textual visual description.
 
-    返回相似度、图片路径和时间戳。
-    检索结果只是候选视觉证据，
-    必须进一步验证才能确认目标存在。
+    Supports queries about objects, colors, shapes,
+    scenes, attributes and other visual concepts.
+
+    Args:
+        index_id: Identifier of an existing video index.
+        query: Concise English visual description.
+        top_k: Number of ranked candidate frames to retrieve.
+
+    Example queries:
+        "a red car"
+        "people walking"
+        "a green rectangle"
+
+    Returns:
+    - Ranked candidate frames.
+    - Similarity scores.
+    - Image paths.
+    - Frame indices and actual timestamps.
+
+    Limitations:
+    - Similarity scores are not calibrated probabilities
+      of concept presence.
+    - Retrieved frames are candidate evidence,
+      not confirmed visual detections.
+    - Visual verification requires a tool whose capabilities
+      match the queried concept.
+    - Retrieval is restricted to indexed frames.
+    - Missing retrieval results do not establish absence
+      from the entire video.
     """
 
     from retrieval.video_index import search_video as _search_video

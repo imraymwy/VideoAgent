@@ -1,19 +1,27 @@
-
 from langchain_core.tools import tool
 
 
 @tool
-def request_more_tools(
-    query: str,
-    reason: str
-) -> str:
+def tool_search(query: str) -> str:
     """
-    当当前可用工具不足以完成任务时，
-    请求检索并开放更多相关工具。
+    Search the complete tool catalog by capability,
+    tool name, input or output.
 
-    Args:
-        query: 缺失能力对应的检索描述。
-        reason: 为什么当前工具无法完成任务。
+    Matching tools will be loaded and become
+    callable in the next step.
     """
+    return "Tool search requested"
 
-    return "Tool expansion requested"
+
+@tool
+def load_tools(names: list[str]) -> str:
+    """
+    Load tools by their exact registered names.
+
+    Use this when the required tool names are known
+    but their schemas are not currently available.
+
+    Multiple tools can be loaded in one call.
+    Loaded tools become callable in the next step.
+    """
+    return "Tool loading requested"

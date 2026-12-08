@@ -31,8 +31,6 @@ class ToolAgentState(MessagesState):
     # Dynamic Tool State
     selected_tool_names: list[str]
 
-    expansion_count: int
-
     # Resource State
     llm_calls: int
 
