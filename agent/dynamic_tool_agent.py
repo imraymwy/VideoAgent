@@ -3,8 +3,11 @@ import os
 import time
 import asyncio
 from uuid import uuid4
+from agent.state_manager import StateManager
+from agent.context_builder import ContextBuilder
 from agent.context_selector import (
-    build_retrieval_query
+    build_retrieval_query,
+    build_state_aware_query
 )
 from langchain_core.messages import (
     HumanMessage,
@@ -68,6 +71,7 @@ class DynamicToolAgent:
         }
 
         self.llm = create_llm()
+        self.state_manager = StateManager()
 
         self.top_k = int(
             os.getenv("TOOL_TOP_K", "2")
@@ -78,6 +82,9 @@ class DynamicToolAgent:
                 "ENABLE_TOOL_RETRIEVAL",
                 "true"
             ).lower() == "true"
+        )
+        self.context_builder = ContextBuilder(
+            history_turns=1
         )
 
         self.max_expansions = 2
@@ -134,9 +141,10 @@ class DynamicToolAgent:
                 if isinstance(previous, str):
                     previous_query = previous
 
-            retrieval_query = build_retrieval_query(
+            retrieval_query = build_state_aware_query(
                 current_query=query,
-                previous_query=previous_query
+                records=state.get("video_records", {}),
+                active_video=state.get("active_video", "")
             )
 
             selected = await asyncio.to_thread(
@@ -194,9 +202,10 @@ class DynamicToolAgent:
         if self.enable_retrieval:
             prompt += DYNAMIC_PROMPT
 
-        messages = [
-            SystemMessage(content=prompt)
-        ] + state["messages"]
+        messages = self.context_builder.build(
+            state,
+            prompt
+        )
 
         start = time.perf_counter()
 
@@ -218,9 +227,25 @@ class DynamicToolAgent:
             print(f"[Tool Call] {call['name']}")
             print(f"[Arguments] {call['args']}")
 
+        usage = response.usage_metadata or {}
+
+
         return {
-            "messages": [response]
+            "messages": [response],
+
+            "llm_calls": state.get(
+                "llm_calls", 0
+            ) + 1,
+
+            "input_tokens": state.get(
+                "input_tokens", 0
+            ) + usage.get("input_tokens", 0),
+
+            "output_tokens": state.get(
+                "output_tokens", 0
+            ) + usage.get("output_tokens", 0)
         }
+
 
     async def execute_node(
         self,
@@ -351,12 +376,61 @@ class DynamicToolAgent:
                 f"[Observation] "
                 f"{message.content}"
             )
+        
+        memory_state = {
+            "video_records": state.get(
+                "video_records", {}
+            ),
+            "active_video": state.get(
+                "active_video", ""
+            )
+        }
+
+        call_map = {
+            call["id"]: call["name"]
+            for call in calls
+        }
+
+        for message in results:
+
+            if getattr(message, "status", None) == "error":
+                continue
+
+            tool_name = call_map.get(
+                message.tool_call_id
+            )
+
+            records, active_video = self.state_manager.update(
+                memory_state,
+                tool_name,
+                message.content
+            )
+
+            memory_state = {
+                "video_records": records,
+                "active_video": active_video
+            }
+
+        print(
+            "[Active Video]",
+            memory_state["active_video"]
+        )
+
+        print(
+            "[Known Videos]",
+            list(memory_state["video_records"])
+        )
 
         return {
             "messages": results,
             "selected_tool_names": names,
-            "expansion_count": expansion_count
+            "expansion_count": expansion_count,
+            "video_records": memory_state["video_records"],
+            "active_video": memory_state["active_video"],
+            "tool_calls": state.get("tool_calls", 0)
+                        + len(calls)
         }
+
 
     def build_graph(self):
 
@@ -438,6 +512,30 @@ class DynamicToolAgent:
         print(
             f"\n[Total Latency] "
             f"{elapsed:.3f}s"
+        )
+
+    # 会话累计资源统计
+        print("\n[Session Resource Statistics]")
+
+        llm_calls = result.get("llm_calls", 0)
+        tool_calls = result.get("tool_calls", 0)
+
+        input_tokens = result.get(
+            "input_tokens", 0
+        )
+
+        output_tokens = result.get(
+            "output_tokens", 0
+        )
+
+        print("LLM Calls:", llm_calls)
+        print("Tool Calls:", tool_calls)
+        print("Input Tokens:", input_tokens)
+        print("Output Tokens:", output_tokens)
+
+        print(
+            "Total Tokens:",
+            input_tokens + output_tokens
         )
 
         return result["messages"][-1].content

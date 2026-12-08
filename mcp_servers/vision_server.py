@@ -1,6 +1,7 @@
 
 from mcp.server.fastmcp import FastMCP
-
+from typing import Annotated
+from pydantic import Field
 mcp = FastMCP("Video Intelligence Tools")
 
 
@@ -114,13 +115,39 @@ def track_objects(
     )
 
 
+
 @mcp.tool()
 def read_detection_details(
-    result_file: str,
-    offset: int = 0,
-    limit: int = 20
+    result_file: Annotated[
+        str,
+        Field(
+            description="已有检测结果JSON文件路径"
+        )
+    ],
+    offset: Annotated[
+        int,
+        Field(
+            ge=0,
+            description="分页起始位置"
+        )
+    ] = 0,
+    limit: Annotated[
+        int,
+        Field(
+            ge=1,
+            le=50,
+            description="单页读取数量，最大50"
+        )
+    ] = 20
 ) -> dict:
-    """分页读取目标检测结果中的边界框和置信度。"""
+    """
+    读取已有检测结果的详细边界框及置信度。
+
+    bbox格式为[x1, y1, x2, y2]。
+
+    如果has_more为true，继续分页读取，
+    直到获取用户需要的全部结果。
+    """
 
     from tools.artifact_tools import (
         read_detection_details as _read_detection_details
@@ -131,6 +158,7 @@ def read_detection_details(
         offset=offset,
         limit=limit
     )
+
 
 
 @mcp.tool()

@@ -14,8 +14,8 @@ async def main():
         agent = DynamicToolAgent(tools)
 
         print("=" * 60)
-        print("Video Intelligence Agent v0.9")
-        print("MCP + Dynamic Tool Retrieval")
+        print("Video Intelligence Agent v1.0")
+        print("MCP + Dynamic Tool Retrieval + Context Engineering")
         print("输入 exit 退出")
         print("输入 reset 开启新会话")
         print("=" * 60)

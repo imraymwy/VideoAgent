@@ -30,6 +30,80 @@ def extract_video_paths(text):
     )
 
 
+def build_state_aware_query(
+    current_query: str,
+    records: dict,
+    active_video: str = ""
+) -> str:
+
+    explicit_videos = extract_video_paths(
+        current_query
+    )
+
+    relevant_records = []
+
+    for path, record in records.items():
+
+        filename = path.rsplit("/", 1)[-1]
+
+        if explicit_videos:
+
+            if (
+                filename not in explicit_videos
+                and path not in explicit_videos
+            ):
+                continue
+
+        elif path != active_video:
+            continue
+
+        relevant_records.append(record)
+
+    hints = []
+
+    for record in relevant_records:
+
+        if record.get("detections"):
+
+            if any(
+                keyword in current_query.lower()
+                for keyword in [
+                    "边界框",
+                    "检测框",
+                    "bbox",
+                    "bounding box",
+                    "检测坐标"
+                ]
+            ):
+                hints.append(
+                    "读取已有目标检测JSON结果，"
+                    "获取边界框和置信度"
+                )
+
+        if record.get("indexes"):
+
+            if any(
+                keyword in current_query
+                for keyword in [
+                    "检索",
+                    "查找",
+                    "寻找"
+                ]
+            ):
+                hints.append(
+                    "复用已有视频向量索引进行语义检索"
+                )
+
+    if not hints:
+        return current_query
+
+    return (
+        current_query
+        + "\nRelevant capabilities: "
+        + "; ".join(dict.fromkeys(hints))
+    )
+
+    
 def build_retrieval_query(
     current_query: str,
     previous_query: str = ""
