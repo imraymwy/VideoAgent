@@ -8,6 +8,17 @@ from langchain_core.messages import (
     HumanMessage,
     ToolMessage
 )
+from langchain_core.utils.function_calling import (
+    convert_to_openai_tool
+)
+
+from observability.resource_tracker import (
+    ResourceTracker
+)
+
+from tools.path_utils import OUTPUT_ROOT
+
+from agent.state_manager import parse_tool_result
 
 from langgraph.graph import (
     StateGraph,
@@ -129,6 +140,10 @@ class DynamicToolAgent:
 
         self.graph = self.build_graph()
 
+        self.resource_tracker = ResourceTracker(
+            OUTPUT_ROOT / "traces"
+        )
+
         self.reset()
 
     def build_tool_catalog(self) -> str:
@@ -143,6 +158,10 @@ class DynamicToolAgent:
     def reset(self):
 
         self.thread_id = uuid4().hex
+
+        self.resource_tracker.start_session(
+            self.thread_id
+        )
 
     async def agent_node(
         self,
@@ -171,6 +190,20 @@ class DynamicToolAgent:
             f"{len(selected)}/{len(self.tools)}"
         )
 
+        schema_text = json.dumps(
+            [
+                convert_to_openai_tool(tool)
+                for tool in active_tools
+            ],
+            ensure_ascii=False
+        )
+
+        schema_chars = len(schema_text)
+
+        schema_bytes = len(
+            schema_text.encode("utf-8")
+        )
+
         # 每轮根据当前State重新绑定工具。
         model = self.llm.bind_tools(
             active_tools
@@ -194,11 +227,94 @@ class DynamicToolAgent:
 
         start = time.perf_counter()
 
-        response = await model.ainvoke(
-            messages
-        )
+        try:
+
+            response = await model.ainvoke(
+                messages
+            )
+
+        except Exception as exc:
+
+            self.resource_tracker.record(
+                "controller",
+
+                status="failed",
+
+                latency_seconds=(
+                    time.perf_counter() - start
+                ),
+
+                usage={},
+
+                error=str(exc),
+
+                schema_chars=schema_chars,
+
+                schema_bytes=schema_bytes,
+
+                active_tool_count=len(active_tools),
+
+                injected_message_count=len(messages)
+            )
+
+            raise
 
         elapsed = time.perf_counter() - start
+
+        usage = response.usage_metadata or {}
+
+        self.resource_tracker.record(
+            "controller",
+
+            status="success",
+
+            model=getattr(
+                self.llm,
+                "model_name",
+                None
+            ),
+
+            latency_seconds=elapsed,
+
+            usage=ResourceTracker.normalize_usage(
+                usage
+            ),
+
+            #分析schema lifecycle 
+            active_tools=[
+                tool.name
+                for tool in active_tools
+            ],
+
+            active_tool_count=len(active_tools),
+
+            business_tool_count=len(selected),
+
+            registered_tool_count=len(self.tools),
+            # 分析工具描述开销
+            schema_chars=schema_chars,
+
+            schema_bytes=schema_bytes,
+
+            history_message_count=len(
+                state["messages"]
+            ),
+            # 分析当前轮次注入的消息开销，用来评估prompt token消耗
+            injected_message_count=len(messages),
+
+            system_prompt_chars=len(
+                messages[0].content
+            ),
+
+            generated_tool_calls=[
+                {
+                    "tool_call_id": call["id"],
+                    "tool_name": call["name"]
+                }
+
+                for call in response.tool_calls
+            ]
+        )
 
         print(f"[LLM Latency] {elapsed:.3f}s")
 
@@ -249,14 +365,20 @@ class DynamicToolAgent:
 
         results = []
 
+        tool_event_data = {}
+
         normal_calls = []
 
         for call in calls:
 
             name = call["name"]
+            call_start = time.perf_counter()
+            loaded_before = set(names)
+            event_kind = None
 
             # Meta tools are handled locally, never sent to the MCP server.
             if self.enable_retrieval and name == tool_search.name:
+                event_kind = "search"
                 query = call["args"].get("query")
                 valid = isinstance(query, str) and bool(query.strip())
                 candidates = (
@@ -287,6 +409,7 @@ class DynamicToolAgent:
                 ))
 
             elif self.enable_retrieval and name == load_tools.name:
+                event_kind = "exact_load"
                 requested = call["args"].get("names")
                 valid = isinstance(requested, list) and bool(requested) and all(
                     isinstance(item, str) and bool(item.strip()) for item in requested
@@ -322,6 +445,7 @@ class DynamicToolAgent:
 
             elif name in allowed_names:
                 normal_calls.append(call)
+                event_kind = "business"
 
             else:
                 # Case 1:
@@ -332,6 +456,7 @@ class DynamicToolAgent:
                 ):
 
                     if self.enable_auto_recovery:
+                        event_kind = "auto_recovery"
 
                         # 自动开放工具，但不执行本次调用。
                         if name not in names:
@@ -360,6 +485,7 @@ class DynamicToolAgent:
                         }
 
                     else:
+                        event_kind = "not_loaded"
 
                         # 保留原来的手动恢复机制，
                         # 用于后续消融实验。
@@ -384,6 +510,7 @@ class DynamicToolAgent:
                 # Case 2:
                 # 工具不存在，禁止加载和执行。
                 else:
+                    event_kind = "unknown_tool"
 
                     error = {
                         "status": "error",
@@ -415,19 +542,118 @@ class DynamicToolAgent:
                         status="error"
                     )
                 )
+            tool_event_data[call["id"]] = {
+                "kind": event_kind,
+
+                "latency_seconds": (
+                    None
+                    if event_kind == "business"
+                    else time.perf_counter() - call_start
+                ),
+
+                "newly_loaded": [
+                    name
+                    for name in names
+                    if name not in loaded_before
+                ]
+            }
 
         if normal_calls:
 
-            # 使用原有ToolNode执行合法MCP调用。
-            output = await self.tool_node.ainvoke(
-                normal_calls
+            batch_start = time.perf_counter()
+
+            try:
+
+                output = await self.tool_node.ainvoke(
+                    normal_calls
+                )
+
+            except Exception as exc:
+
+                self.resource_tracker.record(
+                    "tool_batch",
+
+                    status="failed",
+
+                    tool_names=[
+                        call["name"]
+                        for call in normal_calls
+                    ],
+
+                    latency_seconds=(
+                        time.perf_counter()
+                        - batch_start
+                    ),
+
+                    error=str(exc)
+                )
+
+                # 只能确认已经提交执行批次，
+                # 无法确认每个工具实际完成了多少工作。
+                for call in normal_calls:
+
+                    self.resource_tracker.record(
+                        "tool",
+
+                        kind="business",
+
+                        tool_name=call["name"],
+
+                        tool_call_id=call["id"],
+
+                        executed=None,
+
+                        status="failed",
+
+                        latency_seconds=None,
+
+                        execution_state="unknown",
+
+                        error=str(exc)
+                    )
+
+                raise
+
+            batch_elapsed = (
+                time.perf_counter() - batch_start
             )
 
+            self.resource_tracker.record(
+                "tool_batch",
+
+                status="returned",
+
+                tool_names=[
+                    call["name"]
+                    for call in normal_calls
+                ],
+
+                tool_call_ids=[
+                    call["id"]
+                    for call in normal_calls
+                ],
+
+                latency_seconds=batch_elapsed
+            )
+
+            # 单工具批次可以直接获得该调用的
+            # 客户端端到端执行耗时。
+            if len(normal_calls) == 1:
+
+                call_id = normal_calls[0]["id"]
+
+                tool_event_data[call_id][
+                    "latency_seconds"
+                ] = batch_elapsed
+
             if isinstance(output, dict):
+
                 results.extend(
                     output["messages"]
                 )
+
             else:
+
                 results.extend(output)
 
         call_order = {call["id"]: i for i, call in enumerate(calls)}
@@ -439,6 +665,139 @@ class DynamicToolAgent:
                 f"[Observation] "
                 f"{message.content}"
             )
+
+            call_id = message.tool_call_id
+
+            event_data = tool_event_data.get(
+                call_id, {}
+            )
+
+            kind = event_data.get(
+                "kind", "unknown"
+            )
+
+            parsed = parse_tool_result(
+                message.content
+            )
+
+            parsed = parsed or {}
+
+            message_error = (
+                getattr(
+                    message,
+                    "status",
+                    None
+                ) == "error"
+            )
+
+            result_status = parsed.get("status")
+
+            content_error = (
+                "error" in parsed
+                or result_status in {
+                    "error",
+                    "invalid_response",
+                    "invalid_query",
+                    "invalid_arguments",
+                    "no_valid_tools"
+                }
+            )
+
+            if kind in {
+                "auto_recovery",
+                "not_loaded",
+                "unknown_tool"
+            }:
+
+                status = "rejected"
+
+            elif message_error or content_error:
+
+                status = "failed"
+
+            elif result_status in {
+                "partial",
+                "partial_success"
+            }:
+
+                status = "partial"
+
+            elif result_status == "no_matches":
+
+                status = "no_matches"
+
+            else:
+
+                status = "success"
+
+            self.resource_tracker.record(
+                "tool",
+
+                tool_name=message.name,
+
+                tool_call_id=call_id,
+
+                kind=kind,
+
+                executed=(
+                    kind == "business"
+                ),
+
+                status=status,
+
+                result_status=result_status,
+
+                latency_seconds=event_data.get(
+                    "latency_seconds"
+                ),
+
+                newly_loaded=event_data.get(
+                    "newly_loaded", []
+                ),
+
+                observation_chars=len(
+                    json.dumps(
+                        message.content,
+                        ensure_ascii=False,
+                        default=str
+                    )
+                ),
+
+                error_type=parsed.get(
+                    "error_type"
+                )
+            )
+
+            # 通用的专家模型 Usage 提取。
+            # 不依赖具体业务工具的名称。
+            usage = parsed.get("usage")
+
+            if (
+                isinstance(usage, dict)
+                and parsed.get("model")
+            ):
+
+                self.resource_tracker.record(
+                    "expert",
+
+                    tool_name=message.name,
+
+                    tool_call_id=call_id,
+
+                    model=parsed["model"],
+
+                    status=status,
+
+                    usage=(
+                        ResourceTracker.normalize_usage(
+                            usage
+                        )
+                    ),
+
+                    latency_seconds=parsed.get(
+                        "model_latency_seconds"
+                    )
+                )
         
         memory_state = {
             "video_records": state.get(
@@ -530,6 +889,7 @@ class DynamicToolAgent:
             checkpointer=self.checkpointer
         )
 
+    
     async def run(
         self,
         user_input: str
@@ -542,50 +902,155 @@ class DynamicToolAgent:
             "recursion_limit": 25
         }
 
+        task_id = (
+            self.resource_tracker.start_task(
+                query=user_input,
+
+                metadata={
+                    "enable_retrieval": (
+                        self.enable_retrieval
+                    ),
+
+                    "enable_catalog": (
+                        self.enable_catalog
+                    ),
+
+                    "enable_auto_recovery": (
+                        self.enable_auto_recovery
+                    ),
+
+                    "registered_tool_count": (
+                        len(self.tools)
+                    ),
+
+                    "tool_top_k": self.top_k
+                }
+            )
+        )
+
+        print(f"\n[Task ID] {task_id}")
+
         start = time.perf_counter()
 
-        result = await self.graph.ainvoke(
-            {
-                "messages": [
-                    HumanMessage(
-                        content=user_input
+        answer = None
+
+        error = None
+
+        status = "failed"
+
+        try:
+
+            result = await self.graph.ainvoke(
+                {
+                    "messages": [
+                        HumanMessage(
+                            content=user_input
+                        )
+                    ],
+
+                    **(
+                        {}
+                        if self.enable_retrieval
+                        else {
+                            "selected_tool_names": (
+                                list(self.tool_map)
+                            )
+                        }
+                    ),
+
+                    "current_query": user_input
+                },
+
+                config=config
+            )
+
+            answer = (
+                result["messages"][-1].content
+            )
+
+            status = "completed"
+
+            elapsed = (
+                time.perf_counter() - start
+            )
+
+            print(
+                f"\n[Total Latency] "
+                f"{elapsed:.3f}s"
+            )
+
+            # 保留旧统计口径，
+            # 用于交叉验证新Tracker。
+            print(
+                "\n[Session Resource Statistics]"
+            )
+
+            llm_calls = result.get(
+                "llm_calls", 0
+            )
+
+            tool_calls = result.get(
+                "tool_calls", 0
+            )
+
+            input_tokens = result.get(
+                "input_tokens", 0
+            )
+
+            output_tokens = result.get(
+                "output_tokens", 0
+            )
+
+            print("LLM Calls:", llm_calls)
+
+            print("Tool Calls:", tool_calls)
+
+            print("Input Tokens:", input_tokens)
+
+            print("Output Tokens:", output_tokens)
+
+            print(
+                "Total Tokens:",
+                input_tokens + output_tokens
+            )
+
+            return answer
+
+        except BaseException as exc:
+
+            error = {
+                "type": type(exc).__name__,
+                "message": str(exc)
+            }
+
+            raise
+
+        finally:
+
+            try:
+
+                trace_path = (
+                    self.resource_tracker.finish_task(
+                        status=status,
+
+                        answer=answer,
+
+                        error=error
                     )
-                ],
-                **({} if self.enable_retrieval else {"selected_tool_names": list(self.tool_map)}),
-                "current_query": user_input
-            },
-            config=config
-        )
+                )
 
-        elapsed = time.perf_counter() - start
+                if trace_path:
 
-        print(
-            f"\n[Total Latency] "
-            f"{elapsed:.3f}s"
-        )
+                    print(
+                        "\n[Execution Trace]",
+                        trace_path
+                    )
 
-    # 会话累计资源统计
-        print("\n[Session Resource Statistics]")
+            except Exception as trace_error:
 
-        llm_calls = result.get("llm_calls", 0)
-        tool_calls = result.get("tool_calls", 0)
-
-        input_tokens = result.get(
-            "input_tokens", 0
-        )
-
-        output_tokens = result.get(
-            "output_tokens", 0
-        )
-
-        print("LLM Calls:", llm_calls)
-        print("Tool Calls:", tool_calls)
-        print("Input Tokens:", input_tokens)
-        print("Output Tokens:", output_tokens)
-
-        print(
-            "Total Tokens:",
-            input_tokens + output_tokens
-        )
-
-        return result["messages"][-1].content
+                # 资源记录失败不覆盖原始任务异常，
+                # 也不应该改变正常Agent的回答。
+                print(
+                    "[Trace Write Error]",
+                    str(trace_error)
+                )

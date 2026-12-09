@@ -17,6 +17,15 @@ FRAME_ROOT = (
     OUTPUT_ROOT / "frames"
 ).resolve()
 
+CROP_ROOT = (
+    OUTPUT_ROOT / "crops"
+).resolve()
+
+ALLOWED_IMAGE_ROOTS = (
+    FRAME_ROOT,
+    CROP_ROOT
+)
+
 
 def validate_observations(
     structured_answer,
@@ -240,10 +249,10 @@ def visual_question_answer(
 
         path = path.resolve()
 
-        if not path.is_relative_to(
-            FRAME_ROOT
+        if not any(
+            path.is_relative_to(root)
+            for root in ALLOWED_IMAGE_ROOTS
         ):
-
             raise ValueError(
                 "图片不在允许访问的目录中"
             )
@@ -420,7 +429,11 @@ def visual_question_answer(
             "finish_reason"
         ),
 
-        "usage": result["usage"]
+        "usage": result["usage"],
+
+        "model_latency_seconds": result.get(
+            "model_latency_seconds"
+        ),
     }
 
     if status != "success":

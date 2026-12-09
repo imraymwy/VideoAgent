@@ -3,7 +3,7 @@ import os
 import json
 import base64
 from pathlib import Path
-
+import time
 from dotenv import load_dotenv
 from openai import OpenAI
 
@@ -172,7 +172,7 @@ class VLMClient:
                 "Return valid JSON only."
             )
         })
-
+        model_start = time.perf_counter()
         response = (
             self.client.chat.completions.create(
                 model=self.model,
@@ -189,6 +189,9 @@ class VLMClient:
                 temperature=0.1,
                 max_tokens=4096
             )
+        )
+        model_elapsed = (
+            time.perf_counter() - model_start
         )
 
         choice = response.choices[0]
@@ -211,5 +214,6 @@ class VLMClient:
             "answer": raw_answer,
             "structured_answer": structured_answer,
             "finish_reason": choice.finish_reason,
-            "usage": usage
+            "usage": usage,
+            "model_latency_seconds": model_elapsed
         }

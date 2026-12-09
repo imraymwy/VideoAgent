@@ -403,5 +403,77 @@ def search_video(
     )
 
 
+@mcp.tool()
+def crop_image(
+    image_path: Annotated[
+        str,
+        Field(
+            description=(
+                "Path of an existing image "
+                "or video frame."
+            )
+        )
+    ],
+
+    bbox: Annotated[
+        list[float],
+        Field(
+            min_length=4,
+            max_length=4,
+            description=(
+                "Bounding box in pixel coordinates "
+                "[x1, y1, x2, y2], representing "
+                "top-left and bottom-right corners."
+            )
+        )
+    ],
+
+    padding: Annotated[
+        int,
+        Field(
+            ge=0,
+            le=512,
+            description=(
+                "Optional extra pixels around "
+                "the bounding box."
+            )
+        )
+    ] = 0
+
+) -> dict:
+
+    """
+    Crop a rectangular image region using bounding box coordinates for focused visual inspection.
+
+    Suitable for:
+    - Extracting a region of interest.
+    - Isolating individual objects.
+    - Inspecting fine-grained object attributes.
+    - Preparing local image regions for further analysis.
+
+    Returns:
+    - cropped_image_path: Path of the saved cropped image.
+    - source_image_path: Path of the original image.
+    - actual_bbox: Actual crop coordinates after clipping.
+    - crop_size: Width and height of the cropped image.
+
+    Limitations:
+    - Requires an existing image and valid pixel coordinates.
+    - Does not detect objects or generate bounding boxes.
+    - Does not interpret visual content.
+    - Bounding boxes refer to the input image coordinates.
+    - Cropping does not create additional image detail.
+    """
+
+    from tools.image_tools import (
+        crop_image as _crop_image
+    )
+
+    return _crop_image(
+        image_path=image_path,
+        bbox=bbox,
+        padding=padding
+    )
+
 if __name__ == "__main__":
     mcp.run(transport="stdio")
