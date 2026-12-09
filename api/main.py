@@ -14,6 +14,14 @@ from fastapi import (
     File
 )
 
+from langgraph.checkpoint.sqlite.aio import (
+    AsyncSqliteSaver
+)
+
+from storage.session_store import (
+    SessionStore
+)
+
 from fastapi.responses import (
     StreamingResponse
 )
@@ -34,7 +42,11 @@ from api.schemas import (
     ChatRequest,
     ChatResponse,
     SessionResponse,
-    UploadResponse
+    UploadResponse,
+    SessionInfo,
+    RenameSessionRequest,
+    MessageInfo,
+    SessionMessagesResponse
 )
 
 
@@ -45,6 +57,18 @@ VIDEO_ROOT = (
     PROJECT_ROOT / "data" / "videos"
 ).resolve()
 
+DATABASE_ROOT = (
+    PROJECT_ROOT / "data" / "database"
+).resolve()
+
+SESSION_DB = (
+    DATABASE_ROOT / "sessions.db"
+)
+
+CHECKPOINT_DB = (
+    DATABASE_ROOT / "checkpoints.db"
+)
+
 MAX_UPLOAD_BYTES = 200 * 1024 * 1024
 
 UPLOAD_CHUNK_SIZE = 1024 * 1024
@@ -52,23 +76,62 @@ UPLOAD_CHUNK_SIZE = 1024 * 1024
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-# MCP Server 在 FastAPI 启动时连接，整个应用运行期间保持连接，应用关闭时统一释放资源。不需要每次用户发送问题都重新启动 MCP Server。
 
-    async with connect_mcp_tools() as tools:
+    DATABASE_ROOT.mkdir(
+        parents=True,
+        exist_ok=True
+    )
 
-        app.state.agent_service = (
-            AgentService(tools)
-        )
+    session_store = SessionStore(
+        SESSION_DB
+    )
+
+    try:
+
+        await session_store.initialize()
 
         print(
-            "[API] MCP connected:",
-            len(tools),
-            "tools"
+            "[API] Session database initialized"
         )
 
-        yield
+        async with AsyncSqliteSaver.from_conn_string(
+            str(CHECKPOINT_DB)
+        ) as checkpointer:
 
-        print("[API] Shutting down")
+            await checkpointer.setup()
+
+            print(
+                "[API] Checkpoint database initialized"
+            )
+
+            async with connect_mcp_tools() as tools:
+
+                app.state.agent_service = AgentService(
+                    tools=tools,
+                    session_store=session_store,
+                    checkpointer=checkpointer
+                )
+
+                print(
+                    "[API] MCP connected:",
+                    len(tools),
+                    "tools"
+                )
+
+                print(
+                    "[API] Persistent sessions:",
+                    await session_store.count()
+                )
+
+                yield
+
+    finally:
+
+        await session_store.close()
+
+        print(
+            "[API] Storage connections closed"
+        )
 
 
 app = FastAPI(
@@ -79,7 +142,7 @@ app = FastAPI(
         "powered by LangGraph, MCP and Qwen"
     ),
 
-    version="1.2.0",
+    version="1.3.0",
 
     lifespan=lifespan
 )
@@ -119,9 +182,14 @@ async def health(request: Request):
             service.tools
         ),
 
-        "active_sessions": len(
+        "active_sessions": await(
+            service.session_store.count()
+        ),
+
+        "cached_agents": len(
             service.sessions
-        )
+        ),
+        "storage": "sqlite"
     }
 
 
@@ -138,9 +206,7 @@ async def create_session(
 
     try:
 
-        session_id = (
-            service.create_session()
-        )
+        session_id = await service.create_session()
 
     except SessionLimitError as exc:
 
@@ -334,6 +400,111 @@ async def chat(
         ) from exc
 
 
+
+@app.get(
+    "/api/sessions",
+    response_model=list[SessionInfo]
+)
+async def list_sessions(
+    request: Request
+):
+
+    service = get_service(request)
+
+    return await service.list_sessions()
+
+
+@app.get(
+    "/api/sessions/{session_id}",
+    response_model=SessionInfo
+)
+async def get_session(
+    session_id: str,
+    request: Request
+):
+
+    service = get_service(request)
+
+    try:
+
+        return await service.get_session(
+            session_id
+        )
+
+    except SessionNotFoundError as exc:
+
+        raise HTTPException(
+            status_code=404,
+            detail=str(exc)
+        ) from exc
+
+
+@app.patch(
+    "/api/sessions/{session_id}",
+    response_model=SessionInfo
+)
+async def rename_session(
+    session_id: str,
+    body: RenameSessionRequest,
+    request: Request
+):
+
+    service = get_service(request)
+
+    title = body.title.strip()
+
+    if not title:
+
+        raise HTTPException(
+            status_code=400,
+            detail="Title cannot be empty"
+        )
+
+    try:
+
+        return await service.rename_session(
+            session_id,
+            title
+        )
+
+    except SessionNotFoundError as exc:
+
+        raise HTTPException(
+            status_code=404,
+            detail=str(exc)
+        ) from exc
+
+
+@app.get(
+    "/api/sessions/{session_id}/messages",
+    response_model=SessionMessagesResponse
+)
+async def get_session_messages(
+    session_id: str,
+    request: Request
+):
+
+    service = get_service(request)
+
+    try:
+
+        messages = await service.get_messages(
+            session_id
+        )
+
+        return {
+            "session_id": session_id,
+            "messages": messages
+        }
+
+    except SessionNotFoundError as exc:
+
+        raise HTTPException(
+            status_code=404,
+            detail=str(exc)
+        ) from exc
+
+
 @app.post("/api/chat/stream")
 async def chat_stream(
     body: ChatRequest,
@@ -342,7 +513,7 @@ async def chat_stream(
 
     service = get_service(request)
 
-    if not service.has_session(
+    if not await service.has_session(
         body.session_id
     ):
 

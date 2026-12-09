@@ -73,7 +73,12 @@ Respond in the user's language.
 
 class DynamicToolAgent:
 
-    def __init__(self, tools):
+    def __init__(
+        self, 
+        tools,
+        checkpointer=None,
+        thread_id=None
+        ):
 
         self.tools = tools
 
@@ -136,7 +141,11 @@ class DynamicToolAgent:
             handle_tool_errors=True
         )
 
-        self.checkpointer = InMemorySaver()
+        self.checkpointer = (
+            checkpointer
+            if checkpointer is not None
+            else InMemorySaver()
+        )
 
         self.graph = self.build_graph()
 
@@ -144,7 +153,7 @@ class DynamicToolAgent:
             OUTPUT_ROOT / "traces"
         )
 
-        self.reset()
+        self.reset(thread_id=thread_id)
 
     def build_tool_catalog(self) -> str:
         """Build the persistent metadata view from the registered tool descriptions."""
@@ -155,9 +164,9 @@ class DynamicToolAgent:
             entries.append({"name": name, "summary": summary})
         return "【工具目录】\n" + json.dumps(entries, ensure_ascii=False)
 
-    def reset(self):
+    def reset(self, thread_id=None):
 
-        self.thread_id = uuid4().hex
+        self.thread_id = thread_id if thread_id is not None else uuid4().hex
 
         self.resource_tracker.start_session(
             self.thread_id
@@ -852,6 +861,19 @@ class DynamicToolAgent:
                         + len(calls)
         }
 
+    async def get_state(self):
+
+        config = {
+            "configurable": {
+                "thread_id": self.thread_id
+            }
+        }
+
+        snapshot = await self.graph.aget_state(
+            config
+        )
+
+        return snapshot.values or {}
 
     def build_graph(self):
 

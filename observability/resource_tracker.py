@@ -78,6 +78,54 @@ class ResourceTracker:
             exist_ok=True
         )
 
+        self.next_task_number = 1
+
+        # 从原始Task Trace恢复统计。
+        for path in sorted(
+            self.session_dir.glob("task_*.json")
+        ):
+
+            try:
+
+                number = int(
+                    path.stem.split("_")[-1]
+                )
+
+            except ValueError:
+
+                continue
+
+            # 即使历史文件损坏，也不能覆盖原文件。
+            self.next_task_number = max(
+                self.next_task_number,
+                number + 1
+            )
+
+            try:
+
+                data = json.loads(
+                    path.read_text(
+                        encoding="utf-8"
+                    )
+                )
+
+                self.session_tasks.append({
+                    "task_id": data["task_id"],
+                    "status": data["status"],
+                    "latency_seconds": (
+                        data["latency_seconds"]
+                    ),
+                    "summary": data["summary"]
+                })
+
+            except Exception as exc:
+
+                print(
+                    "[Trace Recovery Warning]",
+                    path,
+                    str(exc)
+                )
+
     def start_task(self, query, metadata=None):
 
         if self.current_task is not None:
@@ -85,9 +133,8 @@ class ResourceTracker:
                 "Another task is already active"
             )
 
-        task_number = (
-            len(self.session_tasks) + 1
-        )
+        task_number = self.next_task_number
+        self.next_task_number += 1
 
         task_id = f"task_{task_number:04d}"
 

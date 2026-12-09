@@ -40,3 +40,38 @@ class UploadResponse(BaseModel):
     video_path: str
 
     size_bytes: int
+
+class SessionInfo(BaseModel):
+
+    session_id: str
+
+    title: str
+
+    created_at: str
+
+    updated_at: str
+
+
+class RenameSessionRequest(BaseModel):
+
+    title: str = Field(
+        ...,
+        min_length=1,
+        max_length=100
+    )
+
+
+class MessageInfo(BaseModel):
+
+    message_id: str | None = None
+
+    role: str
+
+    content: str
+
+
+class SessionMessagesResponse(BaseModel):
+
+    session_id: str
+
+    messages: list[MessageInfo]

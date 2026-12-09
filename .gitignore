@@ -4,6 +4,7 @@ __pycache__/
 *.pyc
 *.pt
 *.pth
-data/videos/
+data/
 outputs/
 weights/
+frontend/

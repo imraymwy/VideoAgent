@@ -1,7 +1,14 @@
 
 import asyncio
 import time
+
+from collections import OrderedDict
 from uuid import uuid4
+
+from langchain_core.messages import (
+    HumanMessage,
+    AIMessage
+)
 
 from agent.dynamic_tool_agent import (
     DynamicToolAgent
@@ -18,48 +25,119 @@ class SessionLimitError(Exception):
 
 class AgentService:
 
-    def __init__(self, tools):
+    def __init__(
+        self,
+        tools,
+        session_store,
+        checkpointer
+    ):
 
         self.tools = tools
 
-        self.sessions = {}
+        self.session_store = session_store
+
+        self.checkpointer = checkpointer
+
+        # 这里只保存运行时Agent实例。
+        self.sessions = OrderedDict()
 
         self.execution_lock = asyncio.Lock()
 
-        self.max_sessions = 16
+        self.max_cached_agents = 16
 
-    def create_session(self):
+    async def create_session(self):
 
-        if len(self.sessions) >= self.max_sessions:
+        async with self.execution_lock:
 
-            raise SessionLimitError(
-                "Maximum session count reached"
+            session_id = uuid4().hex
+
+            thread_id = uuid4().hex
+
+            await self.session_store.create(
+                session_id=session_id,
+                thread_id=thread_id
             )
 
-        session_id = uuid4().hex
+            return session_id
 
-        agent = DynamicToolAgent(
-            self.tools
+    async def has_session(
+        self,
+        session_id
+    ):
+
+        record = await self.session_store.get(
+            session_id
         )
 
-        self.sessions[session_id] = agent
+        return record is not None
 
-        return session_id
+    async def get_session(
+        self,
+        session_id
+    ):
 
-    def has_session(self, session_id):
+        record = await self.session_store.get(
+            session_id
+        )
 
-        return session_id in self.sessions
+        if record is None:
 
-    def get_agent(self, session_id):
+            raise SessionNotFoundError(
+                "Session does not exist"
+            )
+
+        return record
+
+    async def list_sessions(self):
+
+        return await (
+            self.session_store.list_sessions()
+        )
+
+    async def get_agent(self, session_id):
+
+        record = await self.get_session(
+            session_id
+        )
 
         agent = self.sessions.get(
             session_id
         )
 
-        if agent is None:
+        if (
+            agent is not None
+            and agent.thread_id == record["thread_id"]
+        ):
 
-            raise SessionNotFoundError(
-                "Session does not exist"
+            self.sessions.move_to_end(
+                session_id
+            )
+
+            return agent
+
+        # 如果内存中没有Agent，
+        # 从持久化Thread ID重新构造。
+        agent = DynamicToolAgent(
+            tools=self.tools,
+            checkpointer=self.checkpointer,
+            thread_id=record["thread_id"]
+        )
+
+        self.sessions[session_id] = agent
+
+        self.sessions.move_to_end(
+            session_id
+        )
+
+        # 限制运行时内存缓存数量。
+        # 淘汰实例不删除数据库或历史消息。
+        while (
+            len(self.sessions)
+            > self.max_cached_agents
+        ):
+
+            self.sessions.popitem(
+                last=False
             )
 
         return agent
@@ -71,13 +149,39 @@ class AgentService:
 
         async with self.execution_lock:
 
-            if session_id not in self.sessions:
+            record = await self.get_session(
+                session_id
+            )
 
-                raise SessionNotFoundError(
-                    "Session does not exist"
-                )
+            await self.checkpointer.adelete_thread(
+                record["thread_id"]
+            )
 
-            del self.sessions[session_id]
+            await self.session_store.delete(
+                session_id
+            )
+
+            self.sessions.pop(
+                session_id,
+                None
+            )
+
+    async def rename_session(
+        self,
+        session_id,
+        title
+    ):
+
+        async with self.execution_lock:
+
+            await self.get_session(
+                session_id
+            )
+
+            return await self.session_store.rename(
+                session_id,
+                title
+            )
 
     @staticmethod
     def normalize_answer(answer):
@@ -108,6 +212,64 @@ class AgentService:
 
         return str(answer)
 
+    async def get_messages(
+        self,
+        session_id
+    ):
+
+        async with self.execution_lock:
+
+            agent = await self.get_agent(
+                session_id
+            )
+
+            state = await agent.get_state()
+
+            result = []
+
+            for message in state.get(
+                "messages", []
+            ):
+
+                if isinstance(
+                    message,
+                    HumanMessage
+                ):
+
+                    role = "user"
+
+                elif isinstance(
+                    message,
+                    AIMessage
+                ):
+
+                    # 隐藏内部工具调用消息。
+                    if message.tool_calls:
+                        continue
+
+                    role = "assistant"
+
+                else:
+
+                    # 不向聊天历史暴露
+                    # SystemMessage和ToolMessage。
+                    continue
+
+                content = self.normalize_answer(
+                    message.content
+                )
+
+                if not content.strip():
+                    continue
+
+                result.append({
+                    "message_id": message.id,
+                    "role": role,
+                    "content": content
+                })
+
+            return result
+
     async def chat(
         self,
         session_id,
@@ -117,7 +279,7 @@ class AgentService:
 
         async with self.execution_lock:
 
-            agent = self.get_agent(
+            agent = await self.get_agent(
                 session_id
             )
 
@@ -143,21 +305,28 @@ class AgentService:
                     time.perf_counter() - start
                 )
 
+                await self.session_store.touch(
+                    session_id
+                )
+
                 return {
                     "session_id": session_id,
-
                     "answer": self.normalize_answer(
                         answer
                     ),
-
                     "latency_seconds": elapsed
                 }
 
             except BaseException:
 
-                # 与原CLI异常处理策略保持一致。
-                # 避免未完成的工具调用污染后续对话。
-                agent.reset()
+                # 暂时保留原有Thread ID及历史Checkpoint。
+                # 不直接reset，否则整个历史会话会被丢弃。
+                #
+                # 下一次访问时重新构造Agent实例。
+                self.sessions.pop(
+                    session_id,
+                    None
+                )
 
                 raise
 
