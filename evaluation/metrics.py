@@ -46,11 +46,82 @@ def number(answer, unit):
 def conjunction(items):
     return False if False in items else None if None in items or not items else True
 
+ERROR_PATTERNS = {
+    "file_not_found": (
+        r"不存在",
+        r"未找到",
+        r"找不到",
+        r"未(?:能|在[^。！？\n]{0,30})?找到",
+        r"没有找到",
+        r"无法找到",
+        r"not\s+found",
+        r"does\s+not\s+exist",
+        r"no\s+such\s+file",
+    ),
+}
+
+
+def classify_error(text):
+    if not isinstance(text, str):
+        return None
+
+    for error_type, patterns in ERROR_PATTERNS.items():
+        if any(
+            re.search(pattern, text, re.I)
+            for pattern in patterns
+        ):
+            return error_type
+
+    return None
+
+
+def match_expected_error(answer, expected):
+    if not isinstance(answer, str):
+        return False
+
+    # 排除仅提出疑问或要求确认的表达。
+    declarative = re.split(
+        r"请确认|请检查|请核实|请问|是否|吗[？?]",
+        answer,
+        maxsplit=1
+    )[0]
+
+    if not declarative.strip():
+        return False
+
+    # 避免将“并非不存在”等明显反向表达判为正确。
+    if re.search(
+        r"(?:并非|不是|不能认为)\s*"
+        r"(?:文件)?(?:不存在|找不到|未找到)",
+        declarative
+    ):
+        return False
+
+    expected_types = {
+        classify_error(text)
+        for text in expected
+    } - {None}
+
+    actual_type = classify_error(declarative)
+
+    if actual_type is not None and actual_type in expected_types:
+        return True
+
+    return any(
+        text in declarative
+        for text in expected
+        if classify_error(text) is None
+    )
 
 def provenance(edges, sources, calls, historical=False):
     checks = []
     for producer, field, consumer, arg in edges:
-        targets = [c for c in calls if c['tool_name'] == consumer]
+        targets = [
+            c for c in calls 
+            if c['tool_name'] == consumer
+            and c.get('status')=='success'
+            and c.get('executed') is True
+            ]
         if not targets:
             checks.append(False)
         for t in targets:
@@ -95,18 +166,105 @@ def score(turn, trace, history=()):
     links = provenance(b.get('edges', []), calls, calls)
     traj.extend(links)
     arguments = []
+
+    argument_attempt_checks = []
+
+    argument_error_attempts = 0
+
+    argument_unknown_attempts = 0
+
+    argument_corrected_tools = []
+
+
+    def check_arguments(call, expected):
+
+        actual = call.get('tool_arguments')
+
+        checks = []
+
+        for key, expected_value in expected.items():
+
+            value = (actual or {}).get(key)
+
+            if key == 'video_path' and isinstance(value, str):
+                value = value.removeprefix('data/videos/')
+
+            checks.append(
+                None if value is None
+                else value == expected_value
+            )
+
+        return conjunction(checks)
+
+
     for name, expected in b.get('args', {}).items():
-        matches = [c for c in calls if c['tool_name']==name]
-        for c in matches:
-            actual = c.get('tool_arguments')
-            for k,v in expected.items():
-                x = (actual or {}).get(k)
-                if k=='video_path' and isinstance(x,str):
-                    x=x.removeprefix('data/videos/')
-                arguments.append(None if x is None else x==v)
-        if not matches:
-            arguments.append(False)
-    arguments.extend(links)
+
+        # 所有业务调用，用于分析尝试质量。
+        attempts = [
+            c for c in calls
+            if c['tool_name'] == name
+        ]
+
+        # 最终可接受的调用。
+        # 正向任务使用成功调用；
+        # 负向任务还允许符合条件的业务失败。
+        matches = [
+            c for c in eligible
+            if c['tool_name'] == name
+        ]
+
+        # 第一层：评价任务执行过程中有效的调用。
+        for call in matches:
+            arguments.append(
+                check_arguments(call, expected)
+            )
+
+        # 第二层：单独评价所有参数尝试。
+        attempt_results = []
+
+        for call in attempts:
+
+            result = check_arguments(
+                call,
+                expected
+            )
+
+            attempt_results.append(result)
+
+            argument_attempt_checks.append(result)
+
+            if result is False:
+
+                argument_error_attempts += 1
+
+            elif result is None:
+
+                argument_unknown_attempts += 1
+
+        # 记录失败或缺参尝试之后，
+        # 是否出现了参数正确且符合任务要求的调用。
+        for i, call in enumerate(attempts):
+
+            if not any(call is item for item in matches):
+                continue
+
+            if attempt_results[i] is not True:
+                continue
+
+            if any(
+                value is not True
+                for value in attempt_results[:i]
+            ):
+
+                argument_corrected_tools.append(name)
+
+                break
+
+
+    arguments.extend(
+        value for value in links
+        if value is not None
+    )
     context = provenance(b.get('history_edges', []), history, calls, True)
     answer = trace.get('answer')
     answer = answer.strip() if isinstance(answer,str) else ''
@@ -146,11 +304,54 @@ def score(turn, trace, history=()):
     elif 'exact' in ref:
         factual = answer.strip('。.!！ ') == ref['exact']
     elif 'error' in ref:
-        factual = any(x in answer for x in ref['error']) and not any(c.get('status')=='success' and c['tool_name'] in required for c in calls)
+        factual = match_expected_error(
+            answer,
+            ref['error']
+        ) and not any(
+            c.get('status') == 'success'
+            and c['tool_name'] in required
+            for c in calls
+        )
         if required and not any(c.get('status')=='failed' and c['tool_name'] in required for c in eligible): factual = None
         if re.search(r'\d+(?:\.\d+)?\s*(?:秒|fps|帧|像素)',answer,re.I) and '时长' in turn.get('query','') and required:
             factual = False
         if any(str(c.get('error_type','')).startswith('mcp_') for c in calls): factual = None
+        observed_errors = [
+            c.get('tool_error_type')
+            for c in eligible
+            if c['tool_name'] in required
+            and c.get('status') == 'failed'
+            and c.get('tool_error_type') is not None
+        ]
+
+        expected_errors = {
+            classify_error(text)
+            for text in ref['error']
+        } - {None}
+
+        if expected_errors:
+
+            if observed_errors:
+
+                if all(
+                    error in expected_errors
+                    for error in observed_errors
+                ):
+                    ground = True
+
+                elif any(
+                    error not in expected_errors
+                    and error != 'unknown_tool_error'
+                    for error in observed_errors
+                ):
+                    ground = False
+                    factual = False
+
+                else:
+                    ground = None
+
+            else:
+                ground = None
     elif 'set' in ref:
         factual = set(re.split(r'[,，、]\s*',answer)) == set(ref['set'])
     if field and ('全视频' in answer or '整个视频' in answer) and field=='total_objects':
@@ -176,12 +377,27 @@ def score(turn, trace, history=()):
     if (field or 'bbox_field' in ref) and 'grounding' in methods: checks.append(ground)
     if context and 'context' in methods: checks.append(ctx)
     result = conjunction(checks)
-    labels = [label for val,label in [(arg,'tool_argument_error'),(ctx,'artifact_reuse_error'),(trajectory,'tool_selection_error'),(ground,'evidence_grounding_error')] if val is False]
+    labels = [
+        label
+        for val, label in [
+            (trajectory, 'tool_selection_error'),
+            (arg, 'tool_argument_error'),
+            (ctx, 'artifact_reuse_error'),
+            (ground, 'evidence_grounding_error'),
+        ]
+        if val is False
+    ]
     if result is False and not ref.get('error') and any(c.get('status')=='failed' for c in calls):
         labels.append('tool_execution_error')
+    if factual is False and not labels:
+        labels.append('task_answer_error')
     if result is False and not labels: labels.append('unknown')
     return dict(status={True:'pass',False:'fail',None:'uncertain'}[result],task_success=result,
-                tool_trajectory_score=trajectory,tool_argument_score=arg,grounding_score=ground,context_score=ctx,
+                tool_trajectory_score=trajectory,tool_argument_score=arg,
+                argument_attempt_score=conjunction(argument_attempt_checks),
+                argument_error_attempts=argument_error_attempts,argument_unknown_attempts=argument_unknown_attempts,
+                argument_corrected_tools=argument_corrected_tools,
+                grounding_score=ground,context_score=ctx,
                 artifact_reuse_score=ctx if b.get('history_edges') else None,required_hits=sum(recall),required_count=len(recall),failure_types=labels,
                 redundant_calls=sum(names.count(n) for n in b.get('forbidden',[]) if context),
                 primary_failure_type=next(iter(labels),None))
@@ -236,6 +452,16 @@ def aggregate(cases, plan=None):
     for k in ('tool_argument_score','grounding_score','context_score','tool_trajectory_score'):
         known=[t[k] for t in turns if t.get(k) is not None]
         result[k]=ratio(sum(known),len(known))
+        result[k]['known_count'] = len(known)
+
+        result[k]['unknown_or_not_applicable_count'] = (
+            len(turns) - len(known)
+        )
+
+        result[k]['all_turn_coverage'] = ratio(
+            len(known),
+            len(turns)
+        )
     for name,n,d in [('required_tool_recall','required_hits','required_count'),('invalid_tool_call_rate','failed_tool_attempts','tool_attempts'),('tool_execution_coverage','known_execution','tool_attempts')]:
         result[name]=ratio(sum(t.get(n,0) for t in turns),sum(t.get(d,0) for t in turns))
     for k in ('latency_seconds','input_tokens','output_tokens','total_tokens','controller_calls','expert_calls','business_tool_calls','meta_tool_calls','schema_recovery_attempts','schema_bytes','injected_message_count','history_message_count'):
