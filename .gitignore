@@ -14,3 +14,5 @@ logs/
 !.env.example
 frontend/*
 *.txt
+
+evaluation/runs/

@@ -1,0 +1,6 @@
+usage: run_eval.py [-h] [--dataset DATASET] [--config CONFIG]
+                   [--mode {offline,mock,live}] [--judge JUDGE]
+                   [--source SOURCE] [--dry-run] [--run-id RUN_ID]
+                   [--resume RESUME] [--category CATEGORY] [--case CASE]
+                   [--repeat REPEAT] [--limit LIMIT] [--timeout TIMEOUT]
+run_eval.py: error: unrecognized arguments: [实际参数]

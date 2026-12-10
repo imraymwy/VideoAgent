@@ -1,0 +1,69 @@
+Processing request of type ListToolsRequest
+
+[MCP] Server connected
+[MCP Tool] get_video_info
+[MCP Tool] extract_frames
+[MCP Tool] extract_frame_at_timestamp
+[MCP Tool] visual_question_answer
+[MCP Tool] detect_objects
+[MCP Tool] track_objects
+[MCP Tool] read_detection_details
+[MCP Tool] build_video_index
+[MCP Tool] search_video
+[MCP Tool] crop_image
+
+[Task ID] task_0001
+
+[Node] Agent
+[Active Tools] ['tool_search', 'load_tools']
+[Tool Count] 0/10
+[Context Messages] 1/1
+[Context Characters] 137
+[Context Videos] []
+[LLM Latency] 3.282s
+[Token Usage] {'input_tokens': 1635, 'output_tokens': 120, 'total_tokens': 1755, 'input_token_details': {'cache_read': 0}, 'output_token_details': {}}
+[Tool Call] load_tools
+[Arguments] {'names': ['get_video_info']}
+
+[Node] Tool Executor
+[Observation] {"status": "success", "newly_loaded": ["get_video_info"], "already_loaded": [], "unknown_tools": [], "callable_from": "next_step"}
+[Active Video] 
+[Known Videos] []
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'tool_search', 'load_tools']
+[Tool Count] 1/10
+[Context Messages] 3/3
+[Context Characters] 137
+[Context Videos] []
+[LLM Latency] 0.952s
+[Token Usage] {'input_tokens': 1916, 'output_tokens': 25, 'total_tokens': 1941, 'input_token_details': {'cache_read': 1152}, 'output_token_details': {}}
+[Tool Call] get_video_info
+[Arguments] {'video_path': 'eval_missing_video.mp4'}
+
+[Node] Tool Executor
+Processing request of type CallToolRequest
+[Observation] [{'type': 'text', 'text': 'Error executing tool get_video_info: 视频文件不存在', 'id': 'lc_61597e2f-68e9-412b-97c1-4f53d3039df6'}]
+[Active Video] 
+[Known Videos] []
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'tool_search', 'load_tools']
+[Tool Count] 1/10
+[Context Messages] 5/5
+[Context Characters] 137
+[Context Videos] []
+[LLM Latency] 1.304s
+[Token Usage] {'input_tokens': 1967, 'output_tokens': 40, 'total_tokens': 2007, 'input_token_details': {'cache_read': 0}, 'output_token_details': {}}
+
+[Total Latency] 5.893s
+
+[Session Resource Statistics]
+LLM Calls: 3
+Tool Calls: 2
+Input Tokens: 5518
+Output Tokens: 185
+Total Tokens: 5703
+
+[Execution Trace] /root/autodl-tmp/VideoAgent/evaluation/runs/v151-missing-20261210_175313/traces/748fb3588f2b4413a45d86fb290a0658/task_0001.json
+/root/autodl-tmp/VideoAgent/evaluation/runs/v151-missing-20261210_175313

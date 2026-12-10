@@ -1,0 +1,35 @@
+{
+  "version": "1.0",
+  "datasets": {
+    "smoke.jsonl": "7087dfdb58c355df08645d6a8e647f804aaa5bc9c39f6a1c02d3ad33ebbd6458",
+    "capability_v1.jsonl": "68a5a7cccbfed0391b50d0267d139b406f2d9cd0a28da4d6b0b08a0e9179e0aa"
+  },
+  "fixtures": {
+    "test.mp4": "6922bf2d995fb7ddad4b6b83b817b79832a378831f2f91661525bdbe8a47bee4",
+    "traffic.mp4": "a8b0df3073740f808aa0aca3cff7787140837bfa24e01c934ba2cca474fd03cc"
+  },
+  "yolo_sha256": "0ebbc80d4a7680d14987a577cd21342b65ecfd94632bd9a8da63ae6417644ee1",
+  "metadata": {
+    "test.mp4": [
+      640,
+      480,
+      25,
+      250,
+      10
+    ],
+    "traffic.mp4": [
+      640,
+      360,
+      30,
+      62,
+      2.066666666666667
+    ]
+  },
+  "metadata_fields": [
+    "width",
+    "height",
+    "fps",
+    "frame_count",
+    "duration_seconds"
+  ]
+}

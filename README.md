@@ -94,3 +94,16 @@ Run 生命周期、Checkpoint 恢复、MCP 重连、异步任务管理。体现 
 
 3. Agent Evaluation & Observability
 自动化任务评测、执行轨迹分析、失败归因、回归测试。体现真正能够持续迭代和优化 Agent 的能力。
+## Stage 2.1 Agent Evaluation
+
+在仓库根目录运行。数据集、规则和参考答案位于 evaluation/，测试复用既有 videoagent Python 环境。Dry run 不调用云服务。
+
+```bash
+python scripts/run_eval.py --dataset evaluation/datasets/smoke.jsonl --dry-run
+python scripts/run_eval.py --mode mock --run-id mock_example
+python scripts/run_eval.py --mode offline --source evaluation/runs/mock_example/traces --run-id replay_example
+python scripts/compare_eval.py --baseline replay_example --candidate replay_example
+PYTHONPATH=. python -m unittest tests.test_eval_framework tests.test_eval_integration tests.test_mcp_recovery
+```
+
+结果保存在 evaluation/runs/。Mock 模式的固定回答用于检查评分是否能发现失败。真实 smoke 会向配置的模型服务发送查询和必要工具证据，并可能产生费用。本轮执行状态、真实历史 trace 的回放结果及各指标分母见 [Stage 2.1 评估报告](docs/v2.1_Agent_Evaluation_Report.md)。

@@ -1,0 +1,19 @@
+Traceback (most recent call last):
+  File "/root/autodl-tmp/VideoAgent/scripts/run_eval.py", line 8, in <module>
+    cli()
+  File "/root/autodl-tmp/VideoAgent/evaluation/runner.py", line 237, in cli
+    asyncio.run(main(a))
+  File "/root/miniconda3/envs/videoagent/lib/python3.11/asyncio/runners.py", line 190, in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+  File "/root/miniconda3/envs/videoagent/lib/python3.11/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/miniconda3/envs/videoagent/lib/python3.11/asyncio/base_events.py", line 654, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/root/autodl-tmp/VideoAgent/evaluation/runner.py", line 147, in main
+    directory.mkdir(parents=True,exist_ok=bool(a.resume))
+  File "/root/miniconda3/envs/videoagent/lib/python3.11/pathlib.py", line 1116, in mkdir
+    os.mkdir(self, mode)
+FileExistsError: [Errno 17] File exists: '/root/autodl-tmp/VideoAgent/evaluation/runs/v151-reuse-20261210_175443'

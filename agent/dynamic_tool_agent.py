@@ -80,7 +80,8 @@ class DynamicToolAgent:
         tools,
         checkpointer=None,
         thread_id=None,
-        mcp_manager=None
+        mcp_manager=None,
+        tracker=None
         ):
 
         self.tools = tools
@@ -153,7 +154,7 @@ class DynamicToolAgent:
 
         self.graph = self.build_graph()
 
-        self.resource_tracker = ResourceTracker(
+        self.resource_tracker = tracker or ResourceTracker(
             OUTPUT_ROOT / "traces"
         )
 
