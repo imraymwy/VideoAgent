@@ -1,0 +1,31 @@
+services:
+  backend:
+    build: .
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 90s
+    env_file: .env
+    user: "${APP_UID:-10001}:${APP_GID:-10001}"
+    volumes:
+      - ./data:/app/data
+      - ./outputs:/app/outputs
+      - ./weights:/app/weights:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=3).read()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 45s
+  frontend:
+    build: ./frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${VIDEOAGENT_PORT:-8080}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

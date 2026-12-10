@@ -7,6 +7,10 @@ __pycache__/
 data/
 outputs/
 weights/
-frontend/
 logs/
 *.pyc
+*.zip
+.env.*
+!.env.example
+frontend/*
+*.txt

@@ -7,7 +7,7 @@ from functools import lru_cache
 from dotenv import load_dotenv
 from ultralytics import YOLO
 
-load_dotenv(override=True)
+load_dotenv(override=False)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 

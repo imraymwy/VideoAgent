@@ -3,7 +3,7 @@ import os
 from dotenv import load_dotenv
 from openai import OpenAI
 
-load_dotenv(override=True)
+load_dotenv(override=False)
 
 
 class LLMClient:

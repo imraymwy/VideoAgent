@@ -4,7 +4,7 @@ import os
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
 
-load_dotenv(override=True)
+load_dotenv(override=False)
 
 
 def create_llm():

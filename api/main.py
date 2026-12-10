@@ -1,6 +1,8 @@
 import asyncio
 import json
 import logging
+import sqlite3
+import time
 
 from contextlib import asynccontextmanager
 from uuid import uuid4
@@ -135,7 +137,7 @@ app = FastAPI(
         "powered by LangGraph, MCP and Qwen"
     ),
 
-    version="1.4.4",
+    version="2.0",
 
     lifespan=lifespan
 )
@@ -159,6 +161,31 @@ def encode_sse(event, data):
         f"event: {event}\n"
         f"data: {payload}\n\n"
     )
+
+
+@app.get("/health/live")
+async def live():
+    return {"status": "ok"}
+
+
+@app.get("/health/ready")
+async def ready(request: Request):
+    service = get_service(request)
+    try:
+        async with asyncio.timeout(5):
+            if service.session_store.conn is None:
+                raise RuntimeError("Session store closed")
+            await service.session_store.count()
+            mcp = await service.mcp_manager.health()
+    except (TimeoutError, sqlite3.Error, ValueError, RuntimeError) as exc:
+        raise HTTPException(503, "Dependency probe failed") from exc
+
+    verified = mcp["last_verified"]
+    recent_busy = (mcp["status"] == "busy" and verified is not None
+                   and 0 <= time.time() - verified <= 180)
+    if not mcp["connected"] or not (mcp["status"] == "healthy" or recent_busy):
+        raise HTTPException(503, "MCP unavailable or verification expired")
+    return {"status": "ready", "mcp_status": mcp["status"], "last_verified": verified}
 
 
 @app.get("/health")

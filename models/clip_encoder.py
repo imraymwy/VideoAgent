@@ -11,7 +11,7 @@ from PIL import Image
 from dotenv import load_dotenv
 from transformers import CLIPModel, CLIPProcessor
 
-load_dotenv(override=True)
+load_dotenv(override=False)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
