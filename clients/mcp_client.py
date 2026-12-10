@@ -1,4 +1,3 @@
-
 import os
 import sys
 
@@ -18,7 +17,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
 @asynccontextmanager
-async def connect_mcp_tools():
+async def connect_mcp_session():
 
     client = MultiServerMCPClient({
         "vision": {
@@ -43,4 +42,12 @@ async def connect_mcp_tools():
         for tool in tools:
             print(f"[MCP Tool] {tool.name}")
 
+        yield session, tools
+
+
+
+@asynccontextmanager
+async def connect_mcp_tools():
+    # Existing CLI entry points keep their original interface.
+    async with connect_mcp_session() as (_, tools):
         yield tools

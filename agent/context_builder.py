@@ -1,10 +1,13 @@
-
 import json
 
 from langchain_core.messages import (
     HumanMessage,
-    SystemMessage
+    SystemMessage,
+    ToolMessage,
+    AIMessage
 )
+
+from agent.state_manager import parse_tool_result
 
 from agent.context_selector import (
     extract_video_paths
@@ -96,7 +99,35 @@ class ContextBuilder:
             )
         ]
 
-        return messages[start:]
+        # Keep the current turn intact. Remove entire failed historical turns
+        # from the model input (not SQLite), preserving AI/tool pairing.
+        retained = messages[start:]
+        turns = []
+        for message in retained:
+            if isinstance(message, HumanMessage) or not turns:
+                turns.append([])
+            turns[-1].append(message)
+
+        def transient_failure(turn):
+            for message in turn:
+                if message.additional_kwargs.get("infrastructure_failure") is True:
+                    return True
+                if isinstance(message, ToolMessage):
+                    parsed = parse_tool_result(message.content) or {}
+                    if parsed.get("infrastructure_failure") is True:
+                        return True
+                    if (message.status == "error" and
+                            "ClosedResourceError" in str(message.content)):
+                        return True
+                if (isinstance(message, AIMessage) and not message.tool_calls and
+                        "ClosedResourceError" in str(message.content)):
+                    return True
+            return False
+
+        if not turns:
+            return []
+        return [message for turn in turns[:-1] if not transient_failure(turn)
+                for message in turn] + turns[-1]
 
     def build(self, state, system_prompt):
 
@@ -143,6 +174,7 @@ class ContextBuilder:
               "优先遵循用户当前明确指定的视频。"
               "视频属性不能跨视频复用。"
               "历史Artifact使用前应确认仍有效。"
+              "历史通信异常只描述当时状态，不代表当前工具不可用；当前任务需要时应重新获取证据。"
               "若历史指代存在歧义，应向用户确认。"
         )
 
@@ -164,3 +196,4 @@ class ContextBuilder:
         return [
             SystemMessage(content=prompt)
         ] + messages
+

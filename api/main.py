@@ -1,4 +1,3 @@
-
 import asyncio
 import json
 import logging
@@ -26,8 +25,8 @@ from fastapi.responses import (
     StreamingResponse
 )
 
-from clients.mcp_client import (
-    connect_mcp_tools
+from clients.mcp_connection_manager import (
+    MCPConnectionManager, MCPInfrastructureError
 )
 
 from tools.path_utils import PROJECT_ROOT
@@ -104,26 +103,20 @@ async def lifespan(app: FastAPI):
                 "[API] Checkpoint database initialized"
             )
 
-            async with connect_mcp_tools() as tools:
-
+            manager = MCPConnectionManager()
+            tools = await manager.start()
+            try:
                 app.state.agent_service = AgentService(
                     tools=tools,
                     session_store=session_store,
-                    checkpointer=checkpointer
+                    checkpointer=checkpointer,
+                    mcp_manager=manager,
                 )
-
-                print(
-                    "[API] MCP connected:",
-                    len(tools),
-                    "tools"
-                )
-
-                print(
-                    "[API] Persistent sessions:",
-                    await session_store.count()
-                )
-
+                print("[API] MCP connected:", len(tools), "tools")
+                print("[API] Persistent sessions:", await session_store.count())
                 yield
+            finally:
+                await manager.close()
 
     finally:
 
@@ -142,7 +135,7 @@ app = FastAPI(
         "powered by LangGraph, MCP and Qwen"
     ),
 
-    version="1.3.0",
+    version="1.4.4",
 
     lifespan=lifespan
 )
@@ -173,8 +166,11 @@ async def health(request: Request):
 
     service = get_service(request)
 
+    mcp = await service.mcp_manager.health()
+
     return {
-        "status": "ok",
+        "status": "ok" if mcp["status"] in {"healthy", "busy"} else "degraded",
+        "mcp": mcp,
 
         "service": "VideoAgent",
 
@@ -387,6 +383,9 @@ async def chat(
             status_code=404,
             detail=str(exc)
         ) from exc
+
+    except MCPInfrastructureError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     except Exception as exc:
 
@@ -620,7 +619,9 @@ async def chat_stream(
 
                         "error_type": event.get(
                             "error_type"
-                        )
+                        ),
+                        "mcp_recovery": event.get("mcp_recovery"),
+                        "execution_state": event.get("execution_state")
                     }
                 ))
 
@@ -668,6 +669,10 @@ async def chat_stream(
                     "done",
                     {"status": "completed"}
                 ))
+
+            except MCPInfrastructureError as exc:
+                queue.put_nowait(("error", {"message": str(exc), "error_type": "mcp_infrastructure_failure"}))
+                queue.put_nowait(("done", {"status": "failed"}))
 
             except Exception:
 
@@ -759,3 +764,4 @@ async def chat_stream(
             "X-Accel-Buffering": "no"
         }
     )
+

@@ -1,4 +1,3 @@
-
 import asyncio
 import time
 
@@ -29,10 +28,12 @@ class AgentService:
         self,
         tools,
         session_store,
-        checkpointer
+        checkpointer,
+        mcp_manager=None
     ):
 
         self.tools = tools
+        self.mcp_manager = mcp_manager
 
         self.session_store = session_store
 
@@ -120,7 +121,8 @@ class AgentService:
         agent = DynamicToolAgent(
             tools=self.tools,
             checkpointer=self.checkpointer,
-            thread_id=record["thread_id"]
+            thread_id=record["thread_id"],
+            mcp_manager=self.mcp_manager
         )
 
         self.sessions[session_id] = agent
@@ -333,3 +335,4 @@ class AgentService:
             finally:
 
                 tracker.event_sink = None
+

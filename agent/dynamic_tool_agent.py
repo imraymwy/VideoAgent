@@ -6,6 +6,7 @@ from agent.state_manager import StateManager
 from agent.context_builder import ContextBuilder
 from langchain_core.messages import (
     HumanMessage,
+    AIMessage,
     ToolMessage
 )
 from langchain_core.utils.function_calling import (
@@ -19,6 +20,7 @@ from observability.resource_tracker import (
 from tools.path_utils import OUTPUT_ROOT
 
 from agent.state_manager import parse_tool_result
+from clients.mcp_connection_manager import MCPInfrastructureError, failed_message
 
 from langgraph.graph import (
     StateGraph,
@@ -77,10 +79,12 @@ class DynamicToolAgent:
         self, 
         tools,
         checkpointer=None,
-        thread_id=None
+        thread_id=None,
+        mcp_manager=None
         ):
 
         self.tools = tools
+        self.mcp_manager = mcp_manager
 
         self.tool_map = {
             tool.name: tool
@@ -573,9 +577,24 @@ class DynamicToolAgent:
 
             try:
 
-                output = await self.tool_node.ainvoke(
-                    normal_calls
-                )
+                if self.mcp_manager is None:
+                    output = await self.tool_node.ainvoke(normal_calls)
+                else:
+                    # Stable dispatch facade: cached agents keep schemas, not
+                    # executable references to a previous connection.
+                    output = []
+                    fatal = False
+                    for call in normal_calls:
+                        if fatal:
+                            message = failed_message(
+                                call, "mcp_batch_skipped", "Skipped after infrastructure failure.",
+                                fatal=True, executed=False,
+                            )
+                        else:
+                            message = await self.mcp_manager.invoke(call)
+                        output.append(message)
+                        parsed = parse_tool_result(message.content) or {}
+                        fatal = fatal or parsed.get("infrastructure_failure") is True
 
             except Exception as exc:
 
@@ -749,7 +768,15 @@ class DynamicToolAgent:
                 kind=kind,
 
                 executed=(
-                    kind == "business"
+                    parsed.get("executed") if "executed" in parsed else
+                    (None if kind == "business" and message_error else kind == "business")
+                ),
+                execution_state=("unknown" if kind == "business" and message_error and
+                                 parsed.get("executed") is None else
+                                 "not_executed" if parsed.get("executed") is False else
+                                 "returned" if kind == "business" and not message_error else None),
+                mcp_recovery=message.additional_kwargs.get("mcp_recovery") or (
+                    {"attempted": True} if parsed.get("recovery_attempted") else None
                 ),
 
                 status=status,
@@ -875,6 +902,24 @@ class DynamicToolAgent:
 
         return snapshot.values or {}
 
+    @staticmethod
+    def route_after_tools(state):
+        # Inspect only the current tool batch, not historical failures.
+        for message in reversed(state["messages"]):
+            if not isinstance(message, ToolMessage):
+                break
+            parsed = parse_tool_result(message.content) or {}
+            if parsed.get("infrastructure_failure") is True:
+                return "infrastructure_failure"
+        return "agent"
+
+    async def infrastructure_failure(self, state):
+        # Commit a complete AI/tool transcript before reporting API failure.
+        return {"messages": [AIMessage(
+            content="MCP 服务暂时不可用，或工具执行状态未知。本次任务未完成；请稍后重试。",
+            additional_kwargs={"infrastructure_failure": True},
+        )]}
+
     def build_graph(self):
 
         builder = StateGraph(
@@ -902,10 +947,11 @@ class DynamicToolAgent:
             }
         )
 
-        builder.add_edge(
-            "tools",
-            "agent"
-        )
+        builder.add_node("infrastructure_failure", self.infrastructure_failure)
+        builder.add_conditional_edges("tools", self.route_after_tools, {
+            "agent": "agent", "infrastructure_failure": "infrastructure_failure",
+        })
+        builder.add_edge("infrastructure_failure", END)
 
         return builder.compile(
             checkpointer=self.checkpointer
@@ -986,9 +1032,10 @@ class DynamicToolAgent:
                 config=config
             )
 
-            answer = (
-                result["messages"][-1].content
-            )
+            final_message = result["messages"][-1]
+            answer = final_message.content
+            if final_message.additional_kwargs.get("infrastructure_failure") is True:
+                raise MCPInfrastructureError(str(answer))
 
             status = "completed"
 
@@ -1076,3 +1123,4 @@ class DynamicToolAgent:
                     "[Trace Write Error]",
                     str(trace_error)
                 )
+

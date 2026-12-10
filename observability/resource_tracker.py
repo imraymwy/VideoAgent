@@ -1,4 +1,3 @@
-
 import json
 import time
 
@@ -502,7 +501,7 @@ class ResourceTracker:
             "tool_attempts": len(tool_events),
 
             "business_tool_executions": sum(
-                event.get("executed", False)
+                int(event.get("executed") is True)
 
                 for event in tool_events
 
@@ -641,3 +640,4 @@ class ResourceTracker:
             / "session_summary.json",
             data
         )
+

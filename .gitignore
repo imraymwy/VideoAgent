@@ -8,3 +8,5 @@ data/
 outputs/
 weights/
 frontend/
+logs/
+*.pyc
