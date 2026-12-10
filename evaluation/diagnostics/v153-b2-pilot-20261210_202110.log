@@ -1,0 +1,304 @@
+Processing request of type ListToolsRequest
+
+[MCP] Server connected
+[MCP Tool] get_video_info
+[MCP Tool] extract_frames
+[MCP Tool] extract_frame_at_timestamp
+[MCP Tool] visual_question_answer
+[MCP Tool] detect_objects
+[MCP Tool] track_objects
+[MCP Tool] read_detection_details
+[MCP Tool] build_video_index
+[MCP Tool] search_video
+[MCP Tool] crop_image
+
+[Task ID] task_0001
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'extract_frames', 'extract_frame_at_timestamp', 'visual_question_answer', 'detect_objects', 'track_objects', 'read_detection_details', 'build_video_index', 'search_video', 'crop_image']
+[Tool Count] 10/10
+[Context Messages] 1/1
+[Context Characters] 108
+[Context Videos] []
+[LLM Latency] 0.636s
+[Token Usage] {'input_tokens': 3762, 'output_tokens': 1, 'total_tokens': 3763, 'input_token_details': {'cache_read': 0}, 'output_token_details': {}}
+
+[Total Latency] 0.642s
+
+[Session Resource Statistics]
+LLM Calls: 1
+Tool Calls: 0
+Input Tokens: 3762
+Output Tokens: 1
+Total Tokens: 3763
+
+[Execution Trace] /root/autodl-tmp/VideoAgent/evaluation/runs/v153-b2-pilot-20261210_202110/traces/8de5066436464cf5903152328c84da12/task_0001.json
+
+[Task ID] task_0001
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'extract_frames', 'extract_frame_at_timestamp', 'visual_question_answer', 'detect_objects', 'track_objects', 'read_detection_details', 'build_video_index', 'search_video', 'crop_image']
+[Tool Count] 10/10
+[Context Messages] 1/1
+[Context Characters] 120
+[Context Videos] []
+[LLM Latency] 1.095s
+[Token Usage] {'input_tokens': 3776, 'output_tokens': 23, 'total_tokens': 3799, 'input_token_details': {'cache_read': 0}, 'output_token_details': {}}
+[Tool Call] get_video_info
+[Arguments] {'video_path': 'test.mp4'}
+
+[Node] Tool Executor
+Processing request of type CallToolRequest
+[Observation] [{'type': 'text', 'text': '{\n  "video_path": "data/videos/test.mp4",\n  "fps": 25.0,\n  "frame_count": 250,\n  "width": 640,\n  "height": 480,\n  "duration_seconds": 10.0\n}', 'id': 'lc_9a9e8b0b-8644-44ef-8774-1e41c2b725aa'}]
+[Active Video] data/videos/test.mp4
+[Known Videos] ['data/videos/test.mp4']
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'extract_frames', 'extract_frame_at_timestamp', 'visual_question_answer', 'detect_objects', 'track_objects', 'read_detection_details', 'build_video_index', 'search_video', 'crop_image']
+[Tool Count] 10/10
+[Context Messages] 3/3
+[Context Characters] 367
+[Context Videos] ['data/videos/test.mp4']
+[LLM Latency] 0.547s
+[Token Usage] {'input_tokens': 3960, 'output_tokens': 5, 'total_tokens': 3965, 'input_token_details': {'cache_read': 512}, 'output_token_details': {}}
+
+[Total Latency] 1.964s
+
+[Session Resource Statistics]
+LLM Calls: 2
+Tool Calls: 1
+Input Tokens: 7736
+Output Tokens: 28
+Total Tokens: 7764
+
+[Execution Trace] /root/autodl-tmp/VideoAgent/evaluation/runs/v153-b2-pilot-20261210_202110/traces/1f59892fa66440c987eebfaa4bc15e2a/task_0001.json
+
+[Task ID] task_0001
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'extract_frames', 'extract_frame_at_timestamp', 'visual_question_answer', 'detect_objects', 'track_objects', 'read_detection_details', 'build_video_index', 'search_video', 'crop_image']
+[Tool Count] 10/10
+[Context Messages] 1/1
+[Context Characters] 123
+[Context Videos] []
+[LLM Latency] 1.279s
+[Token Usage] {'input_tokens': 3779, 'output_tokens': 33, 'total_tokens': 3812, 'input_token_details': {'cache_read': 0}, 'output_token_details': {}}
+[Tool Call] extract_frame_at_timestamp
+[Arguments] {'video_path': 'test.mp4', 'timestamp_seconds': 1.0}
+
+[Node] Tool Executor
+Processing request of type CallToolRequest
+[Observation] [{'type': 'text', 'text': '{\n  "video_path": "data/videos/test.mp4",\n  "requested_timestamp": 1.0,\n  "timestamp_seconds": 1.0,\n  "frame_index": 25,\n  "image_path": "evaluation/runs/v153-b2-pilot-20261210_202110/artifacts/frames/test_a8af0745/frame_000025.jpg"\n}', 'id': 'lc_e19c2f66-b2ae-4cbd-8088-64ff20be5838'}]
+[Active Video] data/videos/test.mp4
+[Known Videos] ['data/videos/test.mp4']
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'extract_frames', 'extract_frame_at_timestamp', 'visual_question_answer', 'detect_objects', 'track_objects', 'read_detection_details', 'build_video_index', 'search_video', 'crop_image']
+[Tool Count] 10/10
+[Context Messages] 3/3
+[Context Characters] 145
+[Context Videos] []
+[LLM Latency] 2.018s
+[Token Usage] {'input_tokens': 3928, 'output_tokens': 67, 'total_tokens': 3995, 'input_token_details': {'cache_read': 512}, 'output_token_details': {}}
+
+[Total Latency] 3.419s
+
+[Session Resource Statistics]
+LLM Calls: 2
+Tool Calls: 1
+Input Tokens: 7707
+Output Tokens: 100
+Total Tokens: 7807
+
+[Execution Trace] /root/autodl-tmp/VideoAgent/evaluation/runs/v153-b2-pilot-20261210_202110/traces/81c53ff87f8145ddbe3c908f9851b65e/task_0001.json
+
+[Task ID] task_0001
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'extract_frames', 'extract_frame_at_timestamp', 'visual_question_answer', 'detect_objects', 'track_objects', 'read_detection_details', 'build_video_index', 'search_video', 'crop_image']
+[Tool Count] 10/10
+[Context Messages] 1/1
+[Context Characters] 127
+[Context Videos] []
+[LLM Latency] 1.782s
+[Token Usage] {'input_tokens': 3786, 'output_tokens': 53, 'total_tokens': 3839, 'input_token_details': {'cache_read': 512}, 'output_token_details': {}}
+[Tool Call] extract_frame_at_timestamp
+[Arguments] {'video_path': 'traffic.mp4', 'timestamp_seconds': 1.0}
+
+[Node] Tool Executor
+Processing request of type CallToolRequest
+[Observation] [{'type': 'text', 'text': '{\n  "video_path": "data/videos/traffic.mp4",\n  "requested_timestamp": 1.0,\n  "timestamp_seconds": 1.0,\n  "frame_index": 30,\n  "image_path": "evaluation/runs/v153-b2-pilot-20261210_202110/artifacts/frames/traffic_3c5a745a/frame_000030.jpg"\n}', 'id': 'lc_a7cbbefd-1ab3-4204-ba12-ff55aa4ab5a4'}]
+[Active Video] data/videos/traffic.mp4
+[Known Videos] ['data/videos/traffic.mp4']
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'extract_frames', 'extract_frame_at_timestamp', 'visual_question_answer', 'detect_objects', 'track_objects', 'read_detection_details', 'build_video_index', 'search_video', 'crop_image']
+[Tool Count] 10/10
+[Context Messages] 3/3
+[Context Characters] 152
+[Context Videos] []
+[LLM Latency] 2.722s
+[Token Usage] {'input_tokens': 3961, 'output_tokens': 101, 'total_tokens': 4062, 'input_token_details': {'cache_read': 512}, 'output_token_details': {}}
+[Tool Call] detect_objects
+[Arguments] {'image_path': 'evaluation/runs/v153-b2-pilot-20261210_202110/artifacts/frames/traffic_3c5a745a/frame_000030.jpg', 'target_class': 'person'}
+
+[Node] Tool Executor
+Processing request of type CallToolRequest
+[Observation] [{'type': 'text', 'text': '{\n  "image_path": "evaluation/runs/v153-b2-pilot-20261210_202110/artifacts/frames/traffic_3c5a745a/frame_000030.jpg",\n  "target_class": "person",\n  "total_objects": 18,\n  "class_counts": {\n    "person": 18\n  },\n  "spatial_distribution": {\n    "grid": [\n      [\n        1,\n        5,\n        0\n      ],\n      [\n        3,\n        3,\n        3\n      ],\n      [\n        1,\n        1,\n        1\n      ]\n    ],\n    "rows": 3,\n    "cols": 3,\n    "row_labels": [\n      "上",\n      "中",\n      "下"\n    ],\n    "col_labels": [\n      "左",\n      "中",\n      "右"\n    ],\n    "horizontal_counts": {\n      "left": 5,\n      "center": 9,\n      "right": 4\n    },\n    "vertical_counts": {\n      "top": 6,\n      "middle": 9,\n      "bottom": 3\n    },\n    "total_objects": 18\n  },\n  "annotated_image": "evaluation/runs/v153-b2-pilot-20261210_202110/artifacts/detections/frame_000030_722818bd.jpg",\n  "detection_result_file": "evaluation/runs/v153-b2-pilot-20261210_202110/artifacts/detections/frame_000030_722818bd.json"\n}', 'id': 'lc_88605dcb-c85e-46e8-b0d6-d94bfcd78684'}]
+[Active Video] data/videos/traffic.mp4
+[Known Videos] ['data/videos/traffic.mp4']
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'extract_frames', 'extract_frame_at_timestamp', 'visual_question_answer', 'detect_objects', 'track_objects', 'read_detection_details', 'build_video_index', 'search_video', 'crop_image']
+[Tool Count] 10/10
+[Context Messages] 5/5
+[Context Characters] 152
+[Context Videos] []
+[LLM Latency] 0.713s
+[Token Usage] {'input_tokens': 4467, 'output_tokens': 2, 'total_tokens': 4469, 'input_token_details': {'cache_read': 0}, 'output_token_details': {}}
+
+[Total Latency] 12.501s
+
+[Session Resource Statistics]
+LLM Calls: 3
+Tool Calls: 2
+Input Tokens: 12214
+Output Tokens: 156
+Total Tokens: 12370
+
+[Execution Trace] /root/autodl-tmp/VideoAgent/evaluation/runs/v153-b2-pilot-20261210_202110/traces/b071e20c78ad4cc08f90f4677fcc50f6/task_0001.json
+
+[Task ID] task_0001
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'extract_frames', 'extract_frame_at_timestamp', 'visual_question_answer', 'detect_objects', 'track_objects', 'read_detection_details', 'build_video_index', 'search_video', 'crop_image']
+[Tool Count] 10/10
+[Context Messages] 1/1
+[Context Characters] 127
+[Context Videos] []
+[LLM Latency] 1.747s
+[Token Usage] {'input_tokens': 3786, 'output_tokens': 53, 'total_tokens': 3839, 'input_token_details': {'cache_read': 0}, 'output_token_details': {}}
+[Tool Call] extract_frame_at_timestamp
+[Arguments] {'video_path': 'traffic.mp4', 'timestamp_seconds': 1.0}
+
+[Node] Tool Executor
+Processing request of type CallToolRequest
+[Observation] [{'type': 'text', 'text': '{\n  "video_path": "data/videos/traffic.mp4",\n  "requested_timestamp": 1.0,\n  "timestamp_seconds": 1.0,\n  "frame_index": 30,\n  "image_path": "evaluation/runs/v153-b2-pilot-20261210_202110/artifacts/frames/traffic_87054b74/frame_000030.jpg"\n}', 'id': 'lc_a21cd6c2-19d4-4532-ba6d-eadcb23427c8'}]
+[Active Video] data/videos/traffic.mp4
+[Known Videos] ['data/videos/traffic.mp4']
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'extract_frames', 'extract_frame_at_timestamp', 'visual_question_answer', 'detect_objects', 'track_objects', 'read_detection_details', 'build_video_index', 'search_video', 'crop_image']
+[Tool Count] 10/10
+[Context Messages] 3/3
+[Context Characters] 152
+[Context Videos] []
+[LLM Latency] 2.720s
+[Token Usage] {'input_tokens': 3961, 'output_tokens': 99, 'total_tokens': 4060, 'input_token_details': {'cache_read': 0}, 'output_token_details': {}}
+[Tool Call] detect_objects
+[Arguments] {'image_path': 'evaluation/runs/v153-b2-pilot-20261210_202110/artifacts/frames/traffic_87054b74/frame_000030.jpg', 'target_class': 'person'}
+
+[Node] Tool Executor
+Processing request of type CallToolRequest
+[Observation] [{'type': 'text', 'text': '{\n  "image_path": "evaluation/runs/v153-b2-pilot-20261210_202110/artifacts/frames/traffic_87054b74/frame_000030.jpg",\n  "target_class": "person",\n  "total_objects": 18,\n  "class_counts": {\n    "person": 18\n  },\n  "spatial_distribution": {\n    "grid": [\n      [\n        1,\n        5,\n        0\n      ],\n      [\n        3,\n        3,\n        3\n      ],\n      [\n        1,\n        1,\n        1\n      ]\n    ],\n    "rows": 3,\n    "cols": 3,\n    "row_labels": [\n      "上",\n      "中",\n      "下"\n    ],\n    "col_labels": [\n      "左",\n      "中",\n      "右"\n    ],\n    "horizontal_counts": {\n      "left": 5,\n      "center": 9,\n      "right": 4\n    },\n    "vertical_counts": {\n      "top": 6,\n      "middle": 9,\n      "bottom": 3\n    },\n    "total_objects": 18\n  },\n  "annotated_image": "evaluation/runs/v153-b2-pilot-20261210_202110/artifacts/detections/frame_000030_5d0431d1.jpg",\n  "detection_result_file": "evaluation/runs/v153-b2-pilot-20261210_202110/artifacts/detections/frame_000030_5d0431d1.json"\n}', 'id': 'lc_e7dcaf95-89a0-450a-b076-903cb216be96'}]
+[Active Video] data/videos/traffic.mp4
+[Known Videos] ['data/videos/traffic.mp4']
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'extract_frames', 'extract_frame_at_timestamp', 'visual_question_answer', 'detect_objects', 'track_objects', 'read_detection_details', 'build_video_index', 'search_video', 'crop_image']
+[Tool Count] 10/10
+[Context Messages] 5/5
+[Context Characters] 152
+[Context Videos] []
+[LLM Latency] 0.704s
+[Token Usage] {'input_tokens': 4467, 'output_tokens': 2, 'total_tokens': 4469, 'input_token_details': {'cache_read': 0}, 'output_token_details': {}}
+
+[Total Latency] 5.609s
+
+[Session Resource Statistics]
+LLM Calls: 3
+Tool Calls: 2
+Input Tokens: 12214
+Output Tokens: 154
+Total Tokens: 12368
+
+[Execution Trace] /root/autodl-tmp/VideoAgent/evaluation/runs/v153-b2-pilot-20261210_202110/traces/6da7b2f4727344868c73bea21f18ae3b/task_0001.json
+
+[Task ID] task_0002
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'extract_frames', 'extract_frame_at_timestamp', 'visual_question_answer', 'detect_objects', 'track_objects', 'read_detection_details', 'build_video_index', 'search_video', 'crop_image']
+[Tool Count] 10/10
+[Context Messages] 7/7
+[Context Characters] 1202
+[Context Videos] ['data/videos/traffic.mp4']
+[LLM Latency] 2.406s
+[Token Usage] {'input_tokens': 4955, 'output_tokens': 81, 'total_tokens': 5036, 'input_token_details': {'cache_read': 0}, 'output_token_details': {}}
+[Tool Call] read_detection_details
+[Arguments] {'result_file': 'evaluation/runs/v153-b2-pilot-20261210_202110/artifacts/detections/frame_000030_5d0431d1.json', 'limit': 1, 'offset': 0}
+
+[Node] Tool Executor
+Processing request of type CallToolRequest
+[Observation] [{'type': 'text', 'text': '{\n  "total_objects": 18,\n  "offset": 0,\n  "returned_count": 1,\n  "detections": [\n    {\n      "class": "person",\n      "confidence": 0.8192,\n      "bbox": [\n        369.09,\n        266.02,\n        400.95,\n        330.69\n      ]\n    }\n  ],\n  "has_more": true\n}', 'id': 'lc_f1b792a7-6410-473c-8b36-e03113964ba4'}]
+[Active Video] data/videos/traffic.mp4
+[Known Videos] ['data/videos/traffic.mp4']
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'extract_frames', 'extract_frame_at_timestamp', 'visual_question_answer', 'detect_objects', 'track_objects', 'read_detection_details', 'build_video_index', 'search_video', 'crop_image']
+[Tool Count] 10/10
+[Context Messages] 9/9
+[Context Characters] 1202
+[Context Videos] ['data/videos/traffic.mp4']
+[LLM Latency] 0.655s
+[Token Usage] {'input_tokens': 5156, 'output_tokens': 1, 'total_tokens': 5157, 'input_token_details': {'cache_read': 0}, 'output_token_details': {}}
+
+[Total Latency] 3.086s
+
+[Session Resource Statistics]
+LLM Calls: 5
+Tool Calls: 3
+Input Tokens: 22325
+Output Tokens: 236
+Total Tokens: 22561
+
+[Execution Trace] /root/autodl-tmp/VideoAgent/evaluation/runs/v153-b2-pilot-20261210_202110/traces/6da7b2f4727344868c73bea21f18ae3b/task_0002.json
+
+[Task ID] task_0001
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'extract_frames', 'extract_frame_at_timestamp', 'visual_question_answer', 'detect_objects', 'track_objects', 'read_detection_details', 'build_video_index', 'search_video', 'crop_image']
+[Tool Count] 10/10
+[Context Messages] 1/1
+[Context Characters] 137
+[Context Videos] []
+[LLM Latency] 1.198s
+[Token Usage] {'input_tokens': 3776, 'output_tokens': 25, 'total_tokens': 3801, 'input_token_details': {'cache_read': 0}, 'output_token_details': {}}
+[Tool Call] get_video_info
+[Arguments] {'video_path': 'eval_missing_video.mp4'}
+
+[Node] Tool Executor
+Processing request of type CallToolRequest
+[Observation] [{'type': 'text', 'text': 'Error executing tool get_video_info: 视频文件不存在', 'id': 'lc_aa4bd841-877c-4fb1-8895-b65e068f899c'}]
+[Active Video] 
+[Known Videos] []
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'extract_frames', 'extract_frame_at_timestamp', 'visual_question_answer', 'detect_objects', 'track_objects', 'read_detection_details', 'build_video_index', 'search_video', 'crop_image']
+[Tool Count] 10/10
+[Context Messages] 3/3
+[Context Characters] 137
+[Context Videos] []
+[LLM Latency] 1.085s
+[Token Usage] {'input_tokens': 3827, 'output_tokens': 27, 'total_tokens': 3854, 'input_token_details': {'cache_read': 0}, 'output_token_details': {}}
+
+[Total Latency] 2.304s
+
+[Session Resource Statistics]
+LLM Calls: 2
+Tool Calls: 1
+Input Tokens: 7603
+Output Tokens: 52
+Total Tokens: 7655
+
+[Execution Trace] /root/autodl-tmp/VideoAgent/evaluation/runs/v153-b2-pilot-20261210_202110/traces/f9cc24ecb57d4319a318596a2fa090de/task_0001.json
+/root/autodl-tmp/VideoAgent/evaluation/runs/v153-b2-pilot-20261210_202110

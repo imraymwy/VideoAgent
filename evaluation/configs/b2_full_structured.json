@@ -1,0 +1,7 @@
+{
+  "binding": "full",
+  "context": "structured",
+  "catalog": true,
+  "auto_recovery": true,
+  "top_k": 2
+}

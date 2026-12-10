@@ -1,0 +1,7 @@
+{
+  "binding": "dynamic",
+  "context": "full",
+  "catalog": true,
+  "auto_recovery": true,
+  "top_k": 2
+}

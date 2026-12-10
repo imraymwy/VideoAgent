@@ -1,0 +1,483 @@
+Processing request of type ListToolsRequest
+
+[MCP] Server connected
+[MCP Tool] get_video_info
+[MCP Tool] extract_frames
+[MCP Tool] extract_frame_at_timestamp
+[MCP Tool] visual_question_answer
+[MCP Tool] detect_objects
+[MCP Tool] track_objects
+[MCP Tool] read_detection_details
+[MCP Tool] build_video_index
+[MCP Tool] search_video
+[MCP Tool] crop_image
+
+[Task ID] task_0001
+
+[Node] Agent
+[Active Tools] ['tool_search', 'load_tools']
+[Tool Count] 0/10
+[Context Messages] 1/1
+[Context Characters] 108
+[Context Videos] []
+[LLM Latency] 0.530s
+[Token Usage] {'input_tokens': 1621, 'output_tokens': 1, 'total_tokens': 1622, 'input_token_details': {'cache_read': 0}, 'output_token_details': {}}
+
+[Total Latency] 0.543s
+
+[Session Resource Statistics]
+LLM Calls: 1
+Tool Calls: 0
+Input Tokens: 1621
+Output Tokens: 1
+Total Tokens: 1622
+
+[Execution Trace] /root/autodl-tmp/VideoAgent/evaluation/runs/v152-smoke-batch1-20261210_194242/traces/aba69dcffe1a4752b7cf821f7013f160/task_0001.json
+
+[Task ID] task_0001
+
+[Node] Agent
+[Active Tools] ['tool_search', 'load_tools']
+[Tool Count] 0/10
+[Context Messages] 1/1
+[Context Characters] 120
+[Context Videos] []
+[LLM Latency] 0.943s
+[Token Usage] {'input_tokens': 1635, 'output_tokens': 23, 'total_tokens': 1658, 'input_token_details': {'cache_read': 0}, 'output_token_details': {}}
+[Tool Call] get_video_info
+[Arguments] {'video_path': 'test.mp4'}
+
+[Node] Tool Executor
+[Auto Schema Recovery] Loaded get_video_info
+[Observation] {"status": "error", "error_type": "tool_schema_recovered", "tool_name": "get_video_info", "schema_loaded": true, "executed": false, "callable_from": "next_step", "message": "The tool was not callable in the current step. Its schema has now been loaded automatically. Retry the tool using its actual parameter definitions in the next step."}
+[Active Video] 
+[Known Videos] []
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'tool_search', 'load_tools']
+[Tool Count] 1/10
+[Context Messages] 3/3
+[Context Characters] 120
+[Context Videos] []
+[LLM Latency] 0.883s
+[Token Usage] {'input_tokens': 1865, 'output_tokens': 23, 'total_tokens': 1888, 'input_token_details': {'cache_read': 0}, 'output_token_details': {}}
+[Tool Call] get_video_info
+[Arguments] {'video_path': 'test.mp4'}
+
+[Node] Tool Executor
+Processing request of type CallToolRequest
+[Observation] [{'type': 'text', 'text': '{\n  "video_path": "data/videos/test.mp4",\n  "fps": 25.0,\n  "frame_count": 250,\n  "width": 640,\n  "height": 480,\n  "duration_seconds": 10.0\n}', 'id': 'lc_9ffac4d8-636c-4beb-86f7-d12efbfb4619'}]
+[Active Video] data/videos/test.mp4
+[Known Videos] ['data/videos/test.mp4']
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'tool_search', 'load_tools']
+[Tool Count] 1/10
+[Context Messages] 5/5
+[Context Characters] 367
+[Context Videos] ['data/videos/test.mp4']
+[LLM Latency] 0.581s
+[Token Usage] {'input_tokens': 2049, 'output_tokens': 5, 'total_tokens': 2054, 'input_token_details': {'cache_read': 0}, 'output_token_details': {}}
+
+[Total Latency] 2.691s
+
+[Session Resource Statistics]
+LLM Calls: 3
+Tool Calls: 2
+Input Tokens: 5549
+Output Tokens: 51
+Total Tokens: 5600
+
+[Execution Trace] /root/autodl-tmp/VideoAgent/evaluation/runs/v152-smoke-batch1-20261210_194242/traces/b403ecd2367543c3b58a2dbbcc49e389/task_0001.json
+
+[Task ID] task_0001
+
+[Node] Agent
+[Active Tools] ['tool_search', 'load_tools']
+[Tool Count] 0/10
+[Context Messages] 1/1
+[Context Characters] 123
+[Context Videos] []
+[LLM Latency] 2.062s
+[Token Usage] {'input_tokens': 1638, 'output_tokens': 58, 'total_tokens': 1696, 'input_token_details': {'cache_read': 1152}, 'output_token_details': {}}
+[Tool Call] get_video_info
+[Arguments] {'video_path': 'test.mp4'}
+
+[Node] Tool Executor
+[Auto Schema Recovery] Loaded get_video_info
+[Observation] {"status": "error", "error_type": "tool_schema_recovered", "tool_name": "get_video_info", "schema_loaded": true, "executed": false, "callable_from": "next_step", "message": "The tool was not callable in the current step. Its schema has now been loaded automatically. Retry the tool using its actual parameter definitions in the next step."}
+[Active Video] 
+[Known Videos] []
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'tool_search', 'load_tools']
+[Tool Count] 1/10
+[Context Messages] 3/3
+[Context Characters] 123
+[Context Videos] []
+[LLM Latency] 1.394s
+[Token Usage] {'input_tokens': 1904, 'output_tokens': 46, 'total_tokens': 1950, 'input_token_details': {'cache_read': 0}, 'output_token_details': {}}
+[Tool Call] get_video_info
+[Arguments] {'video_path': 'test.mp4'}
+
+[Node] Tool Executor
+Processing request of type CallToolRequest
+[Observation] [{'type': 'text', 'text': '{\n  "video_path": "data/videos/test.mp4",\n  "fps": 25.0,\n  "frame_count": 250,\n  "width": 640,\n  "height": 480,\n  "duration_seconds": 10.0\n}', 'id': 'lc_a17e1a4c-b14f-4c4f-8c0b-e2d1e92d017a'}]
+[Active Video] data/videos/test.mp4
+[Known Videos] ['data/videos/test.mp4']
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'tool_search', 'load_tools']
+[Tool Count] 1/10
+[Context Messages] 5/5
+[Context Characters] 145
+[Context Videos] []
+[LLM Latency] 1.914s
+[Token Usage] {'input_tokens': 2032, 'output_tokens': 71, 'total_tokens': 2103, 'input_token_details': {'cache_read': 0}, 'output_token_details': {}}
+[Tool Call] extract_frame_at_timestamp
+[Arguments] {'video_path': 'data/videos/test.mp4', 'timestamp': 1.0}
+
+[Node] Tool Executor
+[Auto Schema Recovery] Loaded extract_frame_at_timestamp
+[Observation] {"status": "error", "error_type": "tool_schema_recovered", "tool_name": "extract_frame_at_timestamp", "schema_loaded": true, "executed": false, "callable_from": "next_step", "message": "The tool was not callable in the current step. Its schema has now been loaded automatically. Retry the tool using its actual parameter definitions in the next step."}
+[Active Video] data/videos/test.mp4
+[Known Videos] ['data/videos/test.mp4']
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'extract_frame_at_timestamp', 'tool_search', 'load_tools']
+[Tool Count] 2/10
+[Context Messages] 7/7
+[Context Characters] 145
+[Context Videos] []
+[LLM Latency] 1.766s
+[Token Usage] {'input_tokens': 2387, 'output_tokens': 64, 'total_tokens': 2451, 'input_token_details': {'cache_read': 0}, 'output_token_details': {}}
+[Tool Call] extract_frame_at_timestamp
+[Arguments] {'video_path': 'data/videos/test.mp4', 'timestamp_seconds': 1.0}
+
+[Node] Tool Executor
+Processing request of type CallToolRequest
+[Observation] [{'type': 'text', 'text': '{\n  "video_path": "data/videos/test.mp4",\n  "requested_timestamp": 1.0,\n  "timestamp_seconds": 1.0,\n  "frame_index": 25,\n  "image_path": "evaluation/runs/v152-smoke-batch1-20261210_194242/artifacts/frames/test_613e52ce/frame_000025.jpg"\n}', 'id': 'lc_ff51401c-1be9-4e00-b236-5601699454d4'}]
+[Active Video] data/videos/test.mp4
+[Known Videos] ['data/videos/test.mp4']
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'extract_frame_at_timestamp', 'tool_search', 'load_tools']
+[Tool Count] 2/10
+[Context Messages] 9/9
+[Context Characters] 145
+[Context Videos] []
+[LLM Latency] 2.582s
+[Token Usage] {'input_tokens': 2563, 'output_tokens': 100, 'total_tokens': 2663, 'input_token_details': {'cache_read': 1152}, 'output_token_details': {}}
+
+[Total Latency] 9.793s
+
+[Session Resource Statistics]
+LLM Calls: 5
+Tool Calls: 4
+Input Tokens: 10524
+Output Tokens: 339
+Total Tokens: 10863
+
+[Execution Trace] /root/autodl-tmp/VideoAgent/evaluation/runs/v152-smoke-batch1-20261210_194242/traces/cceacb394ba0438ba79c4bed6d67b69c/task_0001.json
+
+[Task ID] task_0001
+
+[Node] Agent
+[Active Tools] ['tool_search', 'load_tools']
+[Tool Count] 0/10
+[Context Messages] 1/1
+[Context Characters] 127
+[Context Videos] []
+[LLM Latency] 1.596s
+[Token Usage] {'input_tokens': 1645, 'output_tokens': 54, 'total_tokens': 1699, 'input_token_details': {'cache_read': 1152}, 'output_token_details': {}}
+[Tool Call] get_video_info
+[Arguments] {'video_path': 'traffic.mp4'}
+
+[Node] Tool Executor
+[Auto Schema Recovery] Loaded get_video_info
+[Observation] {"status": "error", "error_type": "tool_schema_recovered", "tool_name": "get_video_info", "schema_loaded": true, "executed": false, "callable_from": "next_step", "message": "The tool was not callable in the current step. Its schema has now been loaded automatically. Retry the tool using its actual parameter definitions in the next step."}
+[Active Video] 
+[Known Videos] []
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'tool_search', 'load_tools']
+[Tool Count] 1/10
+[Context Messages] 3/3
+[Context Characters] 127
+[Context Videos] []
+[LLM Latency] 1.363s
+[Token Usage] {'input_tokens': 1907, 'output_tokens': 41, 'total_tokens': 1948, 'input_token_details': {'cache_read': 1152}, 'output_token_details': {}}
+[Tool Call] get_video_info
+[Arguments] {'video_path': 'traffic.mp4'}
+
+[Node] Tool Executor
+Processing request of type CallToolRequest
+[Observation] [{'type': 'text', 'text': '{\n  "video_path": "data/videos/traffic.mp4",\n  "fps": 30.0,\n  "frame_count": 62,\n  "width": 640,\n  "height": 360,\n  "duration_seconds": 2.07\n}', 'id': 'lc_e2f01043-5387-455a-b7df-499efcabe1d0'}]
+[Active Video] data/videos/traffic.mp4
+[Known Videos] ['data/videos/traffic.mp4']
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'tool_search', 'load_tools']
+[Tool Count] 1/10
+[Context Messages] 5/5
+[Context Characters] 152
+[Context Videos] []
+[LLM Latency] 2.507s
+[Token Usage] {'input_tokens': 2031, 'output_tokens': 100, 'total_tokens': 2131, 'input_token_details': {'cache_read': 1152}, 'output_token_details': {}}
+[Tool Call] extract_frame_at_timestamp
+[Arguments] {'video_path': 'traffic.mp4', 'timestamp': 1.0}
+
+[Node] Tool Executor
+[Auto Schema Recovery] Loaded extract_frame_at_timestamp
+[Observation] {"status": "error", "error_type": "tool_schema_recovered", "tool_name": "extract_frame_at_timestamp", "schema_loaded": true, "executed": false, "callable_from": "next_step", "message": "The tool was not callable in the current step. Its schema has now been loaded automatically. Retry the tool using its actual parameter definitions in the next step."}
+[Active Video] data/videos/traffic.mp4
+[Known Videos] ['data/videos/traffic.mp4']
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'extract_frame_at_timestamp', 'tool_search', 'load_tools']
+[Tool Count] 2/10
+[Context Messages] 7/7
+[Context Characters] 152
+[Context Videos] []
+[LLM Latency] 1.603s
+[Token Usage] {'input_tokens': 2416, 'output_tokens': 50, 'total_tokens': 2466, 'input_token_details': {'cache_read': 1152}, 'output_token_details': {}}
+[Tool Call] extract_frame_at_timestamp
+[Arguments] {'video_path': 'traffic.mp4', 'timestamp_seconds': 1.0}
+
+[Node] Tool Executor
+Processing request of type CallToolRequest
+[Observation] [{'type': 'text', 'text': '{\n  "video_path": "data/videos/traffic.mp4",\n  "requested_timestamp": 1.0,\n  "timestamp_seconds": 1.0,\n  "frame_index": 30,\n  "image_path": "evaluation/runs/v152-smoke-batch1-20261210_194242/artifacts/frames/traffic_a4fee51b/frame_000030.jpg"\n}', 'id': 'lc_4a69a56a-e6d5-42b7-b67a-24452bcd0d80'}]
+[Active Video] data/videos/traffic.mp4
+[Known Videos] ['data/videos/traffic.mp4']
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'extract_frame_at_timestamp', 'tool_search', 'load_tools']
+[Tool Count] 2/10
+[Context Messages] 9/9
+[Context Characters] 152
+[Context Videos] []
+[LLM Latency] 1.531s
+[Token Usage] {'input_tokens': 2579, 'output_tokens': 51, 'total_tokens': 2630, 'input_token_details': {'cache_read': 0}, 'output_token_details': {}}
+[Tool Call] tool_search
+[Arguments] {'query': 'detect people in image'}
+
+[Node] Tool Executor
+[Observation] {"status": "success", "matches": [{"type": "tool_reference", "tool_name": "crop_image", "status": "newly_loaded", "callable_from": "next_step"}, {"type": "tool_reference", "tool_name": "detect_objects", "status": "newly_loaded", "callable_from": "next_step"}]}
+[Active Video] data/videos/traffic.mp4
+[Known Videos] ['data/videos/traffic.mp4']
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'extract_frame_at_timestamp', 'crop_image', 'detect_objects', 'tool_search', 'load_tools']
+[Tool Count] 4/10
+[Context Messages] 11/11
+[Context Characters] 152
+[Context Videos] []
+[LLM Latency] 2.732s
+[Token Usage] {'input_tokens': 3422, 'output_tokens': 106, 'total_tokens': 3528, 'input_token_details': {'cache_read': 1152}, 'output_token_details': {}}
+[Tool Call] detect_objects
+[Arguments] {'image_path': 'evaluation/runs/v152-smoke-batch1-20261210_194242/artifacts/frames/traffic_a4fee51b/frame_000030.jpg', 'target_class': 'person', 'conf': 0.25}
+
+[Node] Tool Executor
+Processing request of type CallToolRequest
+[Observation] [{'type': 'text', 'text': '{\n  "image_path": "evaluation/runs/v152-smoke-batch1-20261210_194242/artifacts/frames/traffic_a4fee51b/frame_000030.jpg",\n  "target_class": "person",\n  "total_objects": 18,\n  "class_counts": {\n    "person": 18\n  },\n  "spatial_distribution": {\n    "grid": [\n      [\n        1,\n        5,\n        0\n      ],\n      [\n        3,\n        3,\n        3\n      ],\n      [\n        1,\n        1,\n        1\n      ]\n    ],\n    "rows": 3,\n    "cols": 3,\n    "row_labels": [\n      "上",\n      "中",\n      "下"\n    ],\n    "col_labels": [\n      "左",\n      "中",\n      "右"\n    ],\n    "horizontal_counts": {\n      "left": 5,\n      "center": 9,\n      "right": 4\n    },\n    "vertical_counts": {\n      "top": 6,\n      "middle": 9,\n      "bottom": 3\n    },\n    "total_objects": 18\n  },\n  "annotated_image": "evaluation/runs/v152-smoke-batch1-20261210_194242/artifacts/detections/frame_000030_a1be361b.jpg",\n  "detection_result_file": "evaluation/runs/v152-smoke-batch1-20261210_194242/artifacts/detections/frame_000030_a1be361b.json"\n}', 'id': 'lc_f2606420-95a4-4b9c-aea5-1342453304f4'}]
+[Active Video] data/videos/traffic.mp4
+[Known Videos] ['data/videos/traffic.mp4']
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'extract_frame_at_timestamp', 'crop_image', 'detect_objects', 'tool_search', 'load_tools']
+[Tool Count] 4/10
+[Context Messages] 13/13
+[Context Characters] 152
+[Context Videos] []
+[LLM Latency] 0.762s
+[Token Usage] {'input_tokens': 3930, 'output_tokens': 2, 'total_tokens': 3932, 'input_token_details': {'cache_read': 0}, 'output_token_details': {}}
+
+[Total Latency] 21.865s
+
+[Session Resource Statistics]
+LLM Calls: 7
+Tool Calls: 6
+Input Tokens: 17930
+Output Tokens: 404
+Total Tokens: 18334
+
+[Execution Trace] /root/autodl-tmp/VideoAgent/evaluation/runs/v152-smoke-batch1-20261210_194242/traces/8203ac9d7b3b4a39ae7d4adfd084791f/task_0001.json
+
+[Task ID] task_0001
+
+[Node] Agent
+[Active Tools] ['tool_search', 'load_tools']
+[Tool Count] 0/10
+[Context Messages] 1/1
+[Context Characters] 127
+[Context Videos] []
+[LLM Latency] 1.915s
+[Token Usage] {'input_tokens': 1645, 'output_tokens': 68, 'total_tokens': 1713, 'input_token_details': {'cache_read': 1152}, 'output_token_details': {}}
+[Tool Call] get_video_info
+[Arguments] {'video_path': 'traffic.mp4'}
+
+[Node] Tool Executor
+[Auto Schema Recovery] Loaded get_video_info
+[Observation] {"status": "error", "error_type": "tool_schema_recovered", "tool_name": "get_video_info", "schema_loaded": true, "executed": false, "callable_from": "next_step", "message": "The tool was not callable in the current step. Its schema has now been loaded automatically. Retry the tool using its actual parameter definitions in the next step."}
+[Active Video] 
+[Known Videos] []
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'tool_search', 'load_tools']
+[Tool Count] 1/10
+[Context Messages] 3/3
+[Context Characters] 127
+[Context Videos] []
+[LLM Latency] 1.232s
+[Token Usage] {'input_tokens': 1921, 'output_tokens': 41, 'total_tokens': 1962, 'input_token_details': {'cache_read': 1664}, 'output_token_details': {}}
+[Tool Call] get_video_info
+[Arguments] {'video_path': 'traffic.mp4'}
+
+[Node] Tool Executor
+Processing request of type CallToolRequest
+[Observation] [{'type': 'text', 'text': '{\n  "video_path": "data/videos/traffic.mp4",\n  "fps": 30.0,\n  "frame_count": 62,\n  "width": 640,\n  "height": 360,\n  "duration_seconds": 2.07\n}', 'id': 'lc_73f76e41-c418-46db-a2a4-3666d9730f80'}]
+[Active Video] data/videos/traffic.mp4
+[Known Videos] ['data/videos/traffic.mp4']
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'tool_search', 'load_tools']
+[Tool Count] 1/10
+[Context Messages] 5/5
+[Context Characters] 152
+[Context Videos] []
+[LLM Latency] 1.349s
+[Token Usage] {'input_tokens': 2045, 'output_tokens': 50, 'total_tokens': 2095, 'input_token_details': {'cache_read': 1152}, 'output_token_details': {}}
+[Tool Call] extract_frame_at_timestamp
+[Arguments] {'video_path': 'traffic.mp4', 'timestamp': 0.0}
+
+[Node] Tool Executor
+[Auto Schema Recovery] Loaded extract_frame_at_timestamp
+[Observation] {"status": "error", "error_type": "tool_schema_recovered", "tool_name": "extract_frame_at_timestamp", "schema_loaded": true, "executed": false, "callable_from": "next_step", "message": "The tool was not callable in the current step. Its schema has now been loaded automatically. Retry the tool using its actual parameter definitions in the next step."}
+[Active Video] data/videos/traffic.mp4
+[Known Videos] ['data/videos/traffic.mp4']
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'extract_frame_at_timestamp', 'tool_search', 'load_tools']
+[Tool Count] 2/10
+[Context Messages] 7/7
+[Context Characters] 152
+[Context Videos] []
+[LLM Latency] 1.554s
+[Token Usage] {'input_tokens': 2380, 'output_tokens': 57, 'total_tokens': 2437, 'input_token_details': {'cache_read': 1152}, 'output_token_details': {}}
+[Tool Call] extract_frame_at_timestamp
+[Arguments] {'video_path': 'traffic.mp4', 'timestamp_seconds': 0.0}
+
+[Node] Tool Executor
+Processing request of type CallToolRequest
+[Observation] [{'type': 'text', 'text': '{\n  "video_path": "data/videos/traffic.mp4",\n  "requested_timestamp": 0.0,\n  "timestamp_seconds": 0.0,\n  "frame_index": 0,\n  "image_path": "evaluation/runs/v152-smoke-batch1-20261210_194242/artifacts/frames/traffic_d7f1a616/frame_000000.jpg"\n}', 'id': 'lc_72341edc-a86a-4307-a35b-b7a19edeb68a'}]
+[Active Video] data/videos/traffic.mp4
+[Known Videos] ['data/videos/traffic.mp4']
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'extract_frame_at_timestamp', 'tool_search', 'load_tools']
+[Tool Count] 2/10
+[Context Messages] 9/9
+[Context Characters] 152
+[Context Videos] []
+[LLM Latency] 1.568s
+[Token Usage] {'input_tokens': 2551, 'output_tokens': 53, 'total_tokens': 2604, 'input_token_details': {'cache_read': 1856}, 'output_token_details': {}}
+[Tool Call] load_tools
+[Arguments] {'names': ['detect_objects']}
+
+[Node] Tool Executor
+[Observation] {"status": "success", "newly_loaded": ["detect_objects"], "already_loaded": [], "unknown_tools": [], "callable_from": "next_step"}
+[Active Video] data/videos/traffic.mp4
+[Known Videos] ['data/videos/traffic.mp4']
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'extract_frame_at_timestamp', 'detect_objects', 'tool_search', 'load_tools']
+[Tool Count] 3/10
+[Context Messages] 11/11
+[Context Characters] 152
+[Context Videos] []
+[LLM Latency] 2.589s
+[Token Usage] {'input_tokens': 2994, 'output_tokens': 99, 'total_tokens': 3093, 'input_token_details': {'cache_read': 1152}, 'output_token_details': {}}
+[Tool Call] detect_objects
+[Arguments] {'image_path': 'evaluation/runs/v152-smoke-batch1-20261210_194242/artifacts/frames/traffic_d7f1a616/frame_000000.jpg', 'target_class': 'person'}
+
+[Node] Tool Executor
+Processing request of type CallToolRequest
+[Observation] [{'type': 'text', 'text': '{\n  "image_path": "evaluation/runs/v152-smoke-batch1-20261210_194242/artifacts/frames/traffic_d7f1a616/frame_000000.jpg",\n  "target_class": "person",\n  "total_objects": 17,\n  "class_counts": {\n    "person": 17\n  },\n  "spatial_distribution": {\n    "grid": [\n      [\n        2,\n        5,\n        0\n      ],\n      [\n        2,\n        2,\n        2\n      ],\n      [\n        1,\n        2,\n        1\n      ]\n    ],\n    "rows": 3,\n    "cols": 3,\n    "row_labels": [\n      "上",\n      "中",\n      "下"\n    ],\n    "col_labels": [\n      "左",\n      "中",\n      "右"\n    ],\n    "horizontal_counts": {\n      "left": 5,\n      "center": 9,\n      "right": 3\n    },\n    "vertical_counts": {\n      "top": 7,\n      "middle": 6,\n      "bottom": 4\n    },\n    "total_objects": 17\n  },\n  "annotated_image": "evaluation/runs/v152-smoke-batch1-20261210_194242/artifacts/detections/frame_000000_f0eba916.jpg",\n  "detection_result_file": "evaluation/runs/v152-smoke-batch1-20261210_194242/artifacts/detections/frame_000000_f0eba916.json"\n}', 'id': 'lc_214b395e-5450-4118-b894-0ed66550fbd7'}]
+[Active Video] data/videos/traffic.mp4
+[Known Videos] ['data/videos/traffic.mp4']
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'extract_frame_at_timestamp', 'detect_objects', 'tool_search', 'load_tools']
+[Tool Count] 3/10
+[Context Messages] 13/13
+[Context Characters] 152
+[Context Videos] []
+[LLM Latency] 0.532s
+[Token Usage] {'input_tokens': 3495, 'output_tokens': 2, 'total_tokens': 3497, 'input_token_details': {'cache_read': 0}, 'output_token_details': {}}
+
+[Total Latency] 11.231s
+
+[Session Resource Statistics]
+LLM Calls: 7
+Tool Calls: 6
+Input Tokens: 17031
+Output Tokens: 370
+Total Tokens: 17401
+
+[Execution Trace] /root/autodl-tmp/VideoAgent/evaluation/runs/v152-smoke-batch1-20261210_194242/traces/53a3f932fd3d438a813722fdb01a5fa2/task_0001.json
+
+[Task ID] task_0002
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'extract_frame_at_timestamp', 'detect_objects', 'tool_search', 'load_tools']
+[Tool Count] 3/10
+[Context Messages] 15/15
+[Context Characters] 1343
+[Context Videos] ['data/videos/traffic.mp4']
+[LLM Latency] 2.792s
+[Token Usage] {'input_tokens': 4032, 'output_tokens': 108, 'total_tokens': 4140, 'input_token_details': {'cache_read': 1152}, 'output_token_details': {}}
+[Tool Call] load_tools
+[Arguments] {'names': ['read_detection_details']}
+
+[Node] Tool Executor
+[Observation] {"status": "success", "newly_loaded": ["read_detection_details"], "already_loaded": [], "unknown_tools": [], "callable_from": "next_step"}
+[Active Video] data/videos/traffic.mp4
+[Known Videos] ['data/videos/traffic.mp4']
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'extract_frame_at_timestamp', 'detect_objects', 'read_detection_details', 'tool_search', 'load_tools']
+[Tool Count] 4/10
+[Context Messages] 17/17
+[Context Characters] 1343
+[Context Videos] ['data/videos/traffic.mp4']
+[LLM Latency] 2.731s
+[Token Usage] {'input_tokens': 4515, 'output_tokens': 102, 'total_tokens': 4617, 'input_token_details': {'cache_read': 1152}, 'output_token_details': {}}
+[Tool Call] read_detection_details
+[Arguments] {'result_file': 'evaluation/runs/v152-smoke-batch1-20261210_194242/artifacts/detections/frame_000000_f0eba916.json', 'limit': 1, 'offset': 0}
+
+[Node] Tool Executor
+Processing request of type CallToolRequest
+[Observation] [{'type': 'text', 'text': '{\n  "total_objects": 17,\n  "offset": 0,\n  "returned_count": 1,\n  "detections": [\n    {\n      "class": "person",\n      "confidence": 0.7474,\n      "bbox": [\n        380.96,\n        317.06,\n        414.73,\n        359.92\n      ]\n    }\n  ],\n  "has_more": true\n}', 'id': 'lc_494e624f-6228-4ebf-a45e-2faf048c901f'}]
+[Active Video] data/videos/traffic.mp4
+[Known Videos] ['data/videos/traffic.mp4']
+
+[Node] Agent
+[Active Tools] ['get_video_info', 'extract_frame_at_timestamp', 'detect_objects', 'read_detection_details', 'tool_search', 'load_tools']
+[Tool Count] 4/10
+[Context Messages] 19/19
+[Context Characters] 1343
+[Context Videos] ['data/videos/traffic.mp4']
+[LLM Latency] 0.691s
+[Token Usage] {'input_tokens': 4737, 'output_tokens': 1, 'total_tokens': 4738, 'input_token_details': {'cache_read': 1152}, 'output_token_details': {}}
+
+[Total Latency] 6.342s
+
+[Session Resource Statistics]
+LLM Calls: 10
+Tool Calls: 8
+Input Tokens: 30315
+Output Tokens: 581
+Total Tokens: 30896
+
+[Execution Trace] /root/autodl-tmp/VideoAgent/evaluation/runs/v152-smoke-batch1-20261210_194242/traces/53a3f932fd3d438a813722fdb01a5fa2/task_0002.json
+/root/autodl-tmp/VideoAgent/evaluation/runs/v152-smoke-batch1-20261210_194242

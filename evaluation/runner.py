@@ -139,8 +139,23 @@ async def main(a):
     planned=sum(len(c['turns']) for c in selected)*a.repeat
     if a.dry_run:
         print(json.dumps(dict(cases=len(selected),turns=planned,repeat=a.repeat)));return
-    if a.mode=='live' and (not (a.limit or a.case) or len(selected)*a.repeat>5 or planned>8):
-        raise ValueError('live cap: explicitly select at most five case attempts and eight turns')
+    if a.mode == 'live':
+        max_cases = getattr(a, 'max_live_cases', 5)
+        max_turns = getattr(a, 'max_live_turns', 8)
+
+        if max_cases < 1 or max_turns < 1:
+            raise ValueError('invalid live evaluation budget')
+
+        planned_cases = len(selected) * a.repeat
+
+        if planned_cases > max_cases or planned > max_turns:
+            raise ValueError(
+                f'Live evaluation budget exceeded: '
+                f'planned_cases={planned_cases}, '
+                f'max_live_cases={max_cases}, '
+                f'planned_turns={planned}, '
+                f'max_live_turns={max_turns}'
+            )
     rid=a.resume or a.run_id or uuid4().hex
     if not re.fullmatch(r'[a-zA-Z0-9_-]+',rid):raise ValueError('invalid run ID')
     directory=RUNS/rid
@@ -232,6 +247,19 @@ def cli():
     p.add_argument('--repeat',type=int,default=1)
     p.add_argument('--limit',type=int)
     p.add_argument('--timeout',type=float,default=120)
+    p.add_argument(
+        '--max-live-cases',
+        type=int,
+        default=5,
+        help='Maximum number of planned live case attempts'
+    )
+
+    p.add_argument(
+        '--max-live-turns',
+        type=int,
+        default=8,
+        help='Maximum number of planned live turns'
+    )
     a=p.parse_args()
     if a.mode=='offline' and not a.source and not a.dry_run:p.error('--source required for offline mode')
     asyncio.run(main(a))
