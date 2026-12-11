@@ -39,6 +39,8 @@ from api.agent_service import (
     SessionLimitError
 )
 
+from api.run_manager import RunManager, SubmissionConflict
+
 from api.schemas import (
     ChatRequest,
     ChatResponse,
@@ -116,7 +118,12 @@ async def lifespan(app: FastAPI):
                 )
                 print("[API] MCP connected:", len(tools), "tools")
                 print("[API] Persistent sessions:", await session_store.count())
-                yield
+                runs = RunManager(DATABASE_ROOT / "runs.db", app.state.agent_service)
+                app.state.runs = runs
+                try:
+                    yield
+                finally:
+                    await runs.close()
             finally:
                 await manager.close()
 
@@ -148,19 +155,6 @@ def get_service(
 ) -> AgentService:
 
     return request.app.state.agent_service
-
-
-def encode_sse(event, data):
-
-    payload = json.dumps(
-        data,
-        ensure_ascii=False
-    )
-
-    return (
-        f"event: {event}\n"
-        f"data: {payload}\n\n"
-    )
 
 
 @app.get("/health/live")
@@ -253,18 +247,15 @@ async def delete_session(
 
     service = get_service(request)
 
-    try:
-
-        await service.delete_session(
-            session_id
-        )
-
-    except SessionNotFoundError as exc:
-
-        raise HTTPException(
-            status_code=404,
-            detail=str(exc)
-        ) from exc
+    runs = request.app.state.runs
+    async with runs.session_changes:
+        if any(run["status"] in {"running", "queued", "cancelling"} for run in runs.list(session_id)):
+            raise HTTPException(409, "Stop active runs before deleting this session")
+        try:
+            await service.delete_session(session_id)
+        except SessionNotFoundError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        runs.delete_history(session_id)
 
     return {
         "status": "deleted",
@@ -394,37 +385,14 @@ async def chat(
     request: Request
 ):
 
-    service = get_service(request)
-
-    try:
-
-        return await service.chat(
-            session_id=body.session_id,
-
-            message=body.message
-        )
-
-    except SessionNotFoundError as exc:
-
-        raise HTTPException(
-            status_code=404,
-            detail=str(exc)
-        ) from exc
-
-    except MCPInfrastructureError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-
-    except Exception as exc:
-
-        logger.exception(
-            "Agent execution failed"
-        )
-
-        raise HTTPException(
-            status_code=500,
-            detail="Agent execution failed"
-        ) from exc
-
+    run = await create_run(body, request)
+    async for row in read_events(request.app.state.runs, run["run_id"], 0):
+        if row and row["name"] == "answer":
+            return json.loads(row["data"])
+        if row and row["name"] == "error":
+            error = json.loads(row["data"])
+            raise HTTPException(503 if error.get("error_type") else 500, error["message"])
+    raise HTTPException(409, "Run cancelled")
 
 
 @app.get(
@@ -531,264 +499,82 @@ async def get_session_messages(
         ) from exc
 
 
-@app.post("/api/chat/stream")
-async def chat_stream(
-    body: ChatRequest,
-    request: Request
-):
-
-    service = get_service(request)
-
-    if not await service.has_session(
-        body.session_id
-    ):
-
-        raise HTTPException(
-            status_code=404,
-            detail="Session does not exist"
-        )
-
-    async def event_generator():
-
-        queue = asyncio.Queue()
-
-        def event_sink(event):
-
-            event_type = event.get(
-                "event_type"
-            )
-
-            if event_type == "task_start":
-
-                queue.put_nowait((
-                    "start",
-                    {
-                        "session_id": (
-                            body.session_id
-                        )
-                    }
-                ))
-
-            elif event_type == "controller":
-
-                queue.put_nowait((
-                    "controller",
-                    {
-                        "status": event.get(
-                            "status"
-                        ),
-
-                        "latency_seconds": event.get(
-                            "latency_seconds"
-                        ),
-
-                        "usage": event.get(
-                            "usage"
-                        ),
-
-                        "active_tool_count": event.get(
-                            "active_tool_count"
-                        )
-                    }
-                ))
-
-                # Controller 已生成工具调用，
-                # 但不代表工具已经开始执行。
-                for call in event.get(
-                    "generated_tool_calls", []
-                ):
-
-                    queue.put_nowait((
-                        "tool_requested",
-                        {
-                            "tool_name": call.get(
-                                "tool_name"
-                            ),
-
-                            "tool_call_id": call.get(
-                                "tool_call_id"
-                            )
-                        }
-                    ))
-
-            elif event_type == "tool":
-
-                queue.put_nowait((
-                    "tool_result",
-                    {
-                        "tool_name": event.get(
-                            "tool_name"
-                        ),
-
-                        "tool_call_id": event.get(
-                            "tool_call_id"
-                        ),
-
-                        "kind": event.get(
-                            "kind"
-                        ),
-
-                        "status": event.get(
-                            "status"
-                        ),
-
-                        "executed": event.get(
-                            "executed"
-                        ),
-
-                        "latency_seconds": event.get(
-                            "latency_seconds"
-                        ),
-
-                        "newly_loaded": event.get(
-                            "newly_loaded", []
-                        ),
-
-                        "error_type": event.get(
-                            "error_type"
-                        ),
-                        "mcp_recovery": event.get("mcp_recovery"),
-                        "execution_state": event.get("execution_state")
-                    }
-                ))
-
-            elif event_type == "expert":
-
-                queue.put_nowait((
-                    "expert",
-                    {
-                        "model": event.get(
-                            "model"
-                        ),
-
-                        "tool_name": event.get(
-                            "tool_name"
-                        ),
-
-                        "usage": event.get(
-                            "usage"
-                        ),
-
-                        "latency_seconds": event.get(
-                            "latency_seconds"
-                        )
-                    }
-                ))
-
-        async def run_agent():
-
-            try:
-
-                result = await service.chat(
-                    session_id=body.session_id,
-
-                    message=body.message,
-
-                    event_sink=event_sink
-                )
-
-                queue.put_nowait((
-                    "answer",
-                    result
-                ))
-
-                queue.put_nowait((
-                    "done",
-                    {"status": "completed"}
-                ))
-
-            except MCPInfrastructureError as exc:
-                queue.put_nowait(("error", {"message": str(exc), "error_type": "mcp_infrastructure_failure"}))
-                queue.put_nowait(("done", {"status": "failed"}))
-
-            except Exception:
-
-                logger.exception(
-                    "Streaming agent failed"
-                )
-
-                queue.put_nowait((
-                    "error",
-                    {
-                        "message": (
-                            "Agent execution failed"
-                        )
-                    }
-                ))
-
-                queue.put_nowait((
-                    "done",
-                    {"status": "failed"}
-                ))
-
-            finally:
-
-                queue.put_nowait(None)
-
-        worker = asyncio.create_task(
-            run_agent()
-        )
-
+@app.post("/api/runs", status_code=202)
+async def create_run(body: ChatRequest, request: Request):
+    async with request.app.state.runs.session_changes:
+        if not await get_service(request).has_session(body.session_id):
+            raise HTTPException(404, "Session does not exist")
         try:
+            return request.app.state.runs.submit(body.session_id, body.message,
+                                                 request.headers.get("Idempotency-Key") or uuid4().hex)
+        except SubmissionConflict as exc:
+            raise HTTPException(409, str(exc)) from exc
 
-            yield encode_sse(
-                "accepted",
-                {
-                    "session_id": (
-                        body.session_id
-                    )
-                }
-            )
 
-            while True:
+@app.get("/api/sessions/{session_id}/runs")
+async def list_runs(session_id: str, request: Request):
+    if not await get_service(request).has_session(session_id):
+        raise HTTPException(404, "Session does not exist")
+    return request.app.state.runs.list(session_id)
 
-                if await request.is_disconnected():
-                    break
 
-                try:
+@app.get("/api/runs/{run_id}")
+async def get_run(run_id: str, request: Request):
+    run = request.app.state.runs.get(run_id)
+    if run is None:
+        raise HTTPException(404, "Run does not exist")
+    return run
 
-                    item = await asyncio.wait_for(
-                        queue.get(),
-                        timeout=10.0
-                    )
 
-                except asyncio.TimeoutError:
+@app.post("/api/runs/{run_id}/cancel")
+async def cancel_run(run_id: str, request: Request):
+    await get_run(run_id, request)
+    return request.app.state.runs.cancel(run_id)
 
-                    # SSE comment heartbeat。
-                    yield ": heartbeat\n\n"
 
-                    continue
+async def read_events(runs, run_id, after):
+    heartbeat = time.monotonic()
+    while True:
+        rows = runs.events(run_id, after)
+        for row in rows:
+            after = row["seq"]
+            yield row
+            if row["name"] == "done":
+                return
+        if rows:
+            heartbeat = time.monotonic()
+            continue
+        run = runs.get(run_id)
+        if run is None or run["status"] in {"completed", "cancelled", "failed"}:
+            return
+        if time.monotonic() - heartbeat >= 10:
+            yield None
+            heartbeat = time.monotonic()
+        await asyncio.sleep(0.2)
 
-                if item is None:
-                    break
 
-                event, data = item
+@app.get("/api/runs/{run_id}/events")
+async def run_events(run_id: str, request: Request, after: int = 0):
+    await get_run(run_id, request)
+    try:
+        cursor = int(request.headers.get("Last-Event-ID", after))
+        if not 0 <= cursor <= 2**63 - 1:
+            raise ValueError
+    except ValueError:
+        raise HTTPException(400, "Invalid event cursor")
 
-                yield encode_sse(
-                    event,
-                    data
-                )
+    async def stream():
+        async for row in read_events(request.app.state.runs, run_id, cursor):
+            if row is None:
+                yield ": heartbeat\n\n"
+            else:
+                yield f"event: {row['name']}\ndata: {row['data']}\nid: {row['seq']}\n\n"
 
-        finally:
+    return StreamingResponse(stream(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
-            if not worker.done():
 
-                worker.cancel()
-
-            await asyncio.gather(
-                worker,
-                return_exceptions=True
-            )
-
-    return StreamingResponse(
-        event_generator(),
-
-        media_type="text/event-stream",
-
-        headers={
-            "Cache-Control": "no-cache",
-
-            "X-Accel-Buffering": "no"
-        }
-    )
-
+@app.post("/api/chat/stream")
+async def chat_stream(body: ChatRequest, request: Request):
+    run = await create_run(body, request)
+    return await run_events(run["run_id"], request)

@@ -16,3 +16,13 @@ frontend/*
 *.txt
 
 evaluation/runs/
+
+# Track the dashboard source and build inputs.
+!frontend/src/
+!frontend/public/
+!frontend/*.json
+!frontend/*.ts
+!frontend/index.html
+!frontend/Dockerfile
+!frontend/nginx.conf
+!frontend/.dockerignore

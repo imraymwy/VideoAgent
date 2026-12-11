@@ -961,7 +961,7 @@ class DynamicToolAgent:
     
     async def run(
         self,
-        user_input: str
+        user_input: str, *, run_id=None, recovering=False
     ):
 
         config = {
@@ -1009,29 +1009,37 @@ class DynamicToolAgent:
 
         try:
 
-            result = await self.graph.ainvoke(
-                {
-                    "messages": [
-                        HumanMessage(
-                            content=user_input
+            inputs = {
+                "messages": [
+                    HumanMessage(
+                        content=user_input, id=run_id
+                    )
+                ],
+
+                **(
+                    {}
+                    if self.enable_retrieval
+                    else {
+                        "selected_tool_names": (
+                            list(self.tool_map)
                         )
-                    ],
+                    }
+                ),
 
-                    **(
-                        {}
-                        if self.enable_retrieval
-                        else {
-                            "selected_tool_names": (
-                                list(self.tool_map)
-                            )
-                        }
-                    ),
-
-                    "current_query": user_input
-                },
-
-                config=config
-            )
+                "current_query": user_input
+            }
+            result = None
+            if recovering:
+                snapshot = await self.graph.aget_state(config)
+                messages = snapshot.values.get("messages", [])
+                if any(m.id == run_id for m in messages):
+                    if "tools" in snapshot.next:
+                        raise MCPInfrastructureError("Worker interrupted during a tool step; outcome unknown")
+                    inputs = None
+                    if not snapshot.next:
+                        result = snapshot.values
+            if result is None:
+                result = await self.graph.ainvoke(inputs, config=config, durability="sync")
 
             final_message = result["messages"][-1]
             answer = final_message.content

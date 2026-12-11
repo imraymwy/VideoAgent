@@ -122,7 +122,11 @@ class ContextBuilder:
                 if (isinstance(message, AIMessage) and not message.tool_calls and
                         "ClosedResourceError" in str(message.content)):
                     return True
-            return False
+            # A cancelled/crashed tool node may leave unpaired tool calls.
+            requested = {call["id"] for message in turn if isinstance(message, AIMessage)
+                         for call in message.tool_calls}
+            answered = {message.tool_call_id for message in turn if isinstance(message, ToolMessage)}
+            return bool(requested - answered)
 
         if not turns:
             return []

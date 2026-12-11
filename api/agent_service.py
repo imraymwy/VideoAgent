@@ -3,6 +3,7 @@ import time
 
 from collections import OrderedDict
 from uuid import uuid4
+from weakref import WeakValueDictionary
 
 from langchain_core.messages import (
     HumanMessage,
@@ -42,24 +43,20 @@ class AgentService:
         # 这里只保存运行时Agent实例。
         self.sessions = OrderedDict()
 
-        self.execution_lock = asyncio.Lock()
+        self.session_locks = WeakValueDictionary()
 
         self.max_cached_agents = 16
 
+    def session_lock(self, session_id):
+        lock = self.session_locks.get(session_id)
+        if lock is None:
+            lock = self.session_locks[session_id] = asyncio.Lock()
+        return lock
+
     async def create_session(self):
-
-        async with self.execution_lock:
-
-            session_id = uuid4().hex
-
-            thread_id = uuid4().hex
-
-            await self.session_store.create(
-                session_id=session_id,
-                thread_id=thread_id
-            )
-
-            return session_id
+        session_id = uuid4().hex
+        await self.session_store.create(session_id=session_id, thread_id=uuid4().hex)
+        return session_id
 
     async def has_session(
         self,
@@ -149,7 +146,7 @@ class AgentService:
         session_id
     ):
 
-        async with self.execution_lock:
+        async with self.session_lock(session_id):
 
             record = await self.get_session(
                 session_id
@@ -174,7 +171,7 @@ class AgentService:
         title
     ):
 
-        async with self.execution_lock:
+        async with self.session_lock(session_id):
 
             await self.get_session(
                 session_id
@@ -219,7 +216,7 @@ class AgentService:
         session_id
     ):
 
-        async with self.execution_lock:
+        async with self.session_lock(session_id):
 
             agent = await self.get_agent(
                 session_id
@@ -276,10 +273,10 @@ class AgentService:
         self,
         session_id,
         message,
-        event_sink=None
+        event_sink=None, run_id=None, recovering=False
     ):
 
-        async with self.execution_lock:
+        async with self.session_lock(session_id):
 
             agent = await self.get_agent(
                 session_id
@@ -300,7 +297,7 @@ class AgentService:
                     })
 
                 answer = await agent.run(
-                    message
+                    message, run_id=run_id, recovering=recovering
                 )
 
                 elapsed = (

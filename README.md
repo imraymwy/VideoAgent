@@ -107,3 +107,19 @@ PYTHONPATH=. python -m unittest tests.test_eval_framework tests.test_eval_integr
 ```
 
 结果保存在 evaluation/runs/。Mock 模式的固定回答用于检查评分是否能发现失败。真实 smoke 会向配置的模型服务发送查询和必要工具证据，并可能产生费用。本轮执行状态、真实历史 trace 的回放结果及各指标分母见 [Stage 2.1 评估报告](docs/v2.1_Agent_Evaluation_Report.md)。
+
+## Durable Agent Runtime
+
+`POST /api/runs` 接收 `{"session_id":"…","message":"…"}`，返回 HTTP 202 和 `run_id`。
+客户端为每次提交生成一个 `Idempotency-Key` 请求头，网络重试时复用它。同一会话中用同一键提交不同内容会返回 409。
+
+| 操作 | 接口 |
+| --- | --- |
+| 查询状态 | `GET /api/runs/{run_id}` |
+| 查看会话的任务 | `GET /api/sessions/{session_id}/runs` |
+| 订阅或回放执行事件 | `GET /api/runs/{run_id}/events` |
+| 停止任务 | `POST /api/runs/{run_id}/cancel` |
+
+事件序号随 SSE 的 `id` 字段发送。浏览器 EventSource 自动通过 `Last-Event-ID` 续订，其他客户端可传 `?after=<已处理序号>`。收到 `done` 后关闭订阅。旧的 `/api/chat` 和 `/api/chat/stream` 共用相同的 run 队列。
+
+部署使用一个 Uvicorn worker，任务按提交顺序串行执行。持久化整个 `data/database/` 目录，其中包含会话、run 事件和 LangGraph checkpoint。重启后自动接管排队和运行中的任务。若中断时 checkpoint 指向待执行的工具节点，其外部效果可能已发生，worker 将该 run 标记为失败并保留事件。停止任务会取消 Agent 的后续步骤，已经发给 MCP 的工具调用可能继续完成。
