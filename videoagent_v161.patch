@@ -1,0 +1,416 @@
+--- a/tools/video_tools.py
++++ b/tools/video_tools.py
+@@ -138,103 +138,99 @@
+         cap.release()
+ 
+ 
++def resolve_frame_range(fps, total_frames, start_seconds=0.0, end_seconds=None):
++    """Resolve a half-open time range [start, end) on the frame/FPS timeline."""
++    if not math.isfinite(fps) or fps <= 0 or total_frames < 1:
++        raise ValueError("Invalid video FPS or frame count")
++    duration = total_frames / fps
++    end = duration if end_seconds is None else end_seconds
++    if not all(isinstance(x, (int, float)) and not isinstance(x, bool)
++               and math.isfinite(x) for x in (start_seconds, end)):
++        raise ValueError("Invalid time range")
++    if not 0 <= start_seconds < end <= duration + 1e-9:
++        raise ValueError(f"Expected 0 <= start < end <= {duration:.6f}")
++    end = min(end, duration)
++    first = max(0, math.ceil(start_seconds * fps - 1e-9))
++    stop = min(total_frames, math.ceil(end * fps - 1e-9))
++    if first >= stop:
++        raise ValueError("Requested range contains no frame timestamps")
++    return first, stop, end
++
++
++def plan_frame_indices(first, stop, fps, interval_seconds, max_frames, sampling_mode):
++    if type(max_frames) is not int or not 1 <= max_frames <= 100:
++        raise ValueError("max_frames must be an integer from 1 to 100")
++    if not math.isfinite(interval_seconds) or interval_seconds <= 0:
++        raise ValueError("interval_seconds must be positive and finite")
++    if sampling_mode == "uniform":
++        n = min(stop - first, max_frames)
++        if n == 1:
++            return [(first + stop - 1) // 2], False
++        return [first + i * (stop - first - 1) // (n - 1)
++                for i in range(n)], False
++    if sampling_mode != "interval":
++        raise ValueError("sampling_mode must be interval or uniform")
++    step = max(1, round(fps * interval_seconds))
++    candidates = range(first, stop, step)
++    return list(candidates[:max_frames]), len(candidates) > max_frames
++
++
+ def extract_frames(
+     video_path: str,
+     interval_seconds: float = 1.0,
+-    max_frames: int = 20
++    max_frames: int = 20,
++    start_seconds: float = 0.0,
++    end_seconds: float | None = None,
++    sampling_mode: str = "interval"
+ ) -> dict:
+-
+-    if not math.isfinite(interval_seconds):
+-        raise ValueError("时间间隔必须为有限数值")
+-
+-    if interval_seconds <= 0:
+-        raise ValueError("时间间隔必须大于0")
+-
+-    if not isinstance(max_frames, int):
+-        raise ValueError("max_frames必须为整数")
+-
+-    if not 1 <= max_frames <= 100:
+-        raise ValueError("抽帧数量必须在1到100之间")
+-
+     path = resolve_video_path(video_path)
+-
+     cap = cv2.VideoCapture(str(path))
+-
+     frames = []
+-
+-    output_dir = (
+-        OUTPUT_ROOT / "frames" /
+-        f"{path.stem}_{uuid4().hex[:8]}"
+-    )
+-
++    output_dir = OUTPUT_ROOT / "frames" / f"{path.stem}_{uuid4().hex[:8]}"
+     try:
+         if not cap.isOpened():
+             raise RuntimeError("无法打开视频")
+-
+         fps = cap.get(cv2.CAP_PROP_FPS)
+-
+-        total_frames = int(
+-            cap.get(cv2.CAP_PROP_FRAME_COUNT)
+-        )
+-
+-        if not math.isfinite(fps) or fps <= 0:
+-            raise RuntimeError("无法获取有效帧率")
+-
+-        frame_step = max(
+-            1, round(fps * interval_seconds)
+-        )
+-
+-        output_dir.mkdir(
+-            parents=True,
+-            exist_ok=True
+-        )
+-
+-        for frame_index in range(
+-            0, total_frames, frame_step
+-        ):
+-
+-            if len(frames) >= max_frames:
+-                break
+-
+-            cap.set(
+-                cv2.CAP_PROP_POS_FRAMES,
+-                frame_index
+-            )
+-
++        total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
++        first, stop, end = resolve_frame_range(fps, total_frames, start_seconds, end_seconds)
++        indices, truncated = plan_frame_indices(
++            first, stop, fps, interval_seconds, max_frames, sampling_mode
++        )
++        output_dir.mkdir(parents=True, exist_ok=True)
++        failed_indices = []
++        for frame_index in indices:
++            if not cap.set(cv2.CAP_PROP_POS_FRAMES, frame_index):
++                failed_indices.append(frame_index)
++                continue
+             success, frame = cap.read()
+-
+             if not success:
+-                break
+-
+-            filename = (
+-                f"frame_{frame_index:06d}.jpg"
+-            )
+-
+-            image_path = output_dir / filename
+-
+-            if not cv2.imwrite(
+-                str(image_path), frame
+-            ):
++                failed_indices.append(frame_index)
++                continue
++            image_path = output_dir / f"frame_{frame_index:06d}.jpg"
++            if not cv2.imwrite(str(image_path), frame):
+                 raise RuntimeError("图片保存失败")
+-
+             frames.append({
+                 "frame_index": frame_index,
+-                "timestamp_seconds": round(
+-                    frame_index / fps, 3
+-                ),
+-                "image_path": str(
+-                    image_path.relative_to(PROJECT_ROOT)
+-                )
++                "timestamp_seconds": round(frame_index / fps, 3),
++                "image_path": str(image_path.relative_to(PROJECT_ROOT))
+             })
+-
++        if not frames:
++            raise RuntimeError("No requested frames could be decoded")
+         return {
+-            "video_path": str(
+-                path.relative_to(PROJECT_ROOT)
+-            ),
++            "video_path": str(path.relative_to(PROJECT_ROOT)),
++            "fps": fps,
+             "interval_seconds": interval_seconds,
++            "sampling_mode": sampling_mode,
++            "requested_start_seconds": start_seconds,
++            "requested_end_seconds": end,
++            "planned_count": len(indices),
+             "extracted_count": len(frames),
++            "truncated_by_limit": truncated,
++            "sampling_complete": not failed_indices,
++            "failed_frame_indices": failed_indices,
++            "first_timestamp": frames[0]["timestamp_seconds"],
++            "last_timestamp": frames[-1]["timestamp_seconds"],
+             "frames": frames
+         }
+-
+     finally:
+         cap.release()
+--- a/retrieval/video_index.py
++++ b/retrieval/video_index.py
+@@ -23,7 +23,10 @@
+ def build_video_index(
+     video_path: str,
+     interval_seconds: float = 1.0,
+-    max_frames: int = 100
++    max_frames: int = 100,
++    start_seconds: float = 0.0,
++    end_seconds: float | None = None,
++    sampling_mode: str = "interval"
+ ) -> dict:
+ 
+     if not math.isfinite(interval_seconds):
+@@ -36,12 +39,16 @@
+         raise ValueError("单次最多索引100帧")
+ 
+     source = resolve_video_path(video_path)
++    source_before = source.stat()
+ 
+     # 1. 复用已有的视频抽帧工具
+     result = extract_frames(
+         video_path=video_path,
+         interval_seconds=interval_seconds,
+-        max_frames=max_frames
++        max_frames=max_frames,
++        start_seconds=start_seconds,
++        end_seconds=end_seconds,
++        sampling_mode=sampling_mode
+     )
+ 
+     frames = result["frames"]
+@@ -68,6 +75,10 @@
+ 
+     index.add(embeddings)
+ 
++    source_after = source.stat()
++    if (source_before.st_size, source_before.st_mtime_ns) != (source_after.st_size, source_after.st_mtime_ns):
++        raise RuntimeError("Video changed while indexing")
++
+     # 4. 保存索引与元数据
+     index_id = (
+         f"{source.stem}_{uuid4().hex[:8]}"
+@@ -85,9 +96,12 @@
+         str(index_dir / "vectors.faiss")
+     )
+ 
+-    source_stat = source.stat()
++    source_stat = source_after
++
++    sampling = {key: result[key] for key in ['fps', 'sampling_mode', 'requested_start_seconds', 'requested_end_seconds', 'planned_count', 'truncated_by_limit', 'sampling_complete', 'failed_frame_indices', 'first_timestamp', 'last_timestamp']}
+ 
+     metadata = {
++        **sampling,
+         "index_id": index_id,
+         "video_path": result["video_path"],
+         "source_size": source_stat.st_size,
+@@ -110,6 +124,7 @@
+         )
+ 
+     return {
++        **sampling,
+         "index_id": index_id,
+         "video_path": result["video_path"],
+         "indexed_frames": len(frames),
+@@ -123,7 +138,9 @@
+ def search_video(
+     index_id: str,
+     query: str,
+-    top_k: int = 5
++    top_k: int = 5,
++    start_seconds: float | None = None,
++    end_seconds: float | None = None
+ ) -> dict:
+ 
+     if not query.strip():
+@@ -131,6 +148,12 @@
+ 
+     if not 1 <= top_k <= 8:
+         raise ValueError("top_k必须在1到8之间")
++
++    for bound in (start_seconds, end_seconds):
++        if bound is not None and (not math.isfinite(bound) or bound < 0):
++            raise ValueError("Invalid search time bound")
++    if start_seconds is not None and end_seconds is not None and start_seconds >= end_seconds:
++        raise ValueError("Search start must precede end")
+ 
+     index_dir = (
+         INDEX_ROOT / index_id
+@@ -194,7 +217,9 @@
+     if query_embedding.shape[1] != index.d:
+         raise RuntimeError("Embedding维度不一致")
+ 
+-    k = min(top_k, index.ntotal)
++    # Indexes are capped at 100 frames. Rank all before filtering by time.
++    # Filtering only global top_k would miss valid local matches.
++    k = index.ntotal if start_seconds is not None or end_seconds is not None else min(top_k, index.ntotal)
+ 
+     scores, indices = index.search(
+         query_embedding,
+@@ -213,8 +238,16 @@
+ 
+         item = metadata["frames"][int(frame_id)]
+ 
++        timestamp = (item["frame_index"] / metadata["fps"]
++                     if metadata.get("fps") else item["timestamp_seconds"])
++        if start_seconds is not None and timestamp < start_seconds:
++            continue
++        if end_seconds is not None and timestamp >= end_seconds:
++            continue
++        if len(results) >= top_k:
++            break
+         results.append({
+-            "rank": rank,
++            "rank": len(results) + 1,
+             "similarity": round(float(score), 4),
+             "frame_index": item["frame_index"],
+             "timestamp_seconds": item["timestamp_seconds"],
+@@ -225,6 +258,13 @@
+         "index_id": index_id,
+         "video_path": metadata["video_path"],
+         "query": query,
++        "search_start_seconds": start_seconds,
++        "search_end_seconds": end_seconds,
++        "index_sampling_mode": metadata.get("sampling_mode", "legacy_interval"),
++        "index_first_timestamp": metadata["frames"][0]["timestamp_seconds"],
++        "index_last_timestamp": metadata["frames"][-1]["timestamp_seconds"],
++        "index_truncated_by_limit": metadata.get("truncated_by_limit"),
++        "index_sampling_complete": metadata.get("sampling_complete"),
+         "indexed_frames": metadata["indexed_frames"],
+         "retrieved_count": len(results),
+         "results": results
+--- a/mcp_servers/vision_server.py
++++ b/mcp_servers/vision_server.py
+@@ -26,7 +26,10 @@
+ def extract_frames(
+     video_path: str,
+     interval_seconds: float = 1.0,
+-    max_frames: int = 8
++    max_frames: int = 8,
++    start_seconds: float = 0.0,
++    end_seconds: float | None = None,
++    sampling_mode: str = "interval"
+ ) -> dict:
+     """
+     Batch extract multiple video frames at regular temporal intervals.
+@@ -37,6 +40,11 @@
+     Args:
+         video_path: Input video file path.
+         interval_seconds: Time interval between sampled frames.
++        start_seconds: Inclusive start time in seconds.
++        end_seconds: Exclusive end time; None means video end.
++        sampling_mode: "uniform" spreads max_frames across the requested range;
++            "interval" samples at interval_seconds and stops at max_frames.
++            Use uniform for coarse whole-video exploration.
+         max_frames: Maximum number of frames to extract.
+ 
+     Returns image paths, frame indices and actual timestamps.
+@@ -53,7 +61,10 @@
+     return _extract_frames(
+         video_path=video_path,
+         interval_seconds=interval_seconds,
+-        max_frames=max_frames
++        max_frames=max_frames,
++        start_seconds=start_seconds,
++        end_seconds=end_seconds,
++        sampling_mode=sampling_mode
+     )
+ 
+ 
+@@ -313,7 +324,10 @@
+ def build_video_index(
+     video_path: str,
+     interval_seconds: float = 1.0,
+-    max_frames: int = 100
++    max_frames: int = 100,
++    start_seconds: float = 0.0,
++    end_seconds: float | None = None,
++    sampling_mode: str = "interval"
+ ) -> dict:
+     """
+     Build a reusable CLIP and FAISS multimodal video index for natural-language frame retrieval.
+@@ -324,6 +338,11 @@
+     Args:
+         video_path: Input video file path.
+         interval_seconds: Temporal sampling interval.
++        start_seconds: Inclusive start time in seconds.
++        end_seconds: Exclusive end time; None means video end.
++        sampling_mode: "uniform" spreads max_frames across the requested range;
++            "interval" samples at interval_seconds and stops at max_frames.
++            Use uniform for coarse whole-video exploration.
+         max_frames: Maximum number of indexed frames.
+ 
+     Returns index_id, indexed frame count,
+@@ -346,7 +365,10 @@
+     return _build_video_index(
+         video_path=video_path,
+         interval_seconds=interval_seconds,
+-        max_frames=max_frames
++        max_frames=max_frames,
++        start_seconds=start_seconds,
++        end_seconds=end_seconds,
++        sampling_mode=sampling_mode
+     )
+ 
+ 
+@@ -354,7 +376,9 @@
+ def search_video(
+     index_id: str,
+     query: str,
+-    top_k: int = 5
++    top_k: int = 5,
++    start_seconds: float | None = None,
++    end_seconds: float | None = None
+ ) -> dict:
+     """
+     Retrieve semantically relevant video frames using natural-language queries; returns ranked candidates rather than verified detections.
+@@ -369,6 +393,9 @@
+         index_id: Identifier of an existing video index.
+         query: Concise English visual description.
+         top_k: Number of ranked candidate frames to retrieve.
++        start_seconds: Optional inclusive lower time bound.
++        end_seconds: Optional exclusive upper time bound.
++        Bounds filter existing indexed frames; they do not add new frames.
+ 
+     Example queries:
+         "a red car"
+@@ -398,7 +425,9 @@
+     return _search_video(
+         index_id=index_id,
+         query=query,
+-        top_k=top_k
++        top_k=top_k,
++        start_seconds=start_seconds,
++        end_seconds=end_seconds
+     )
+ 
+ 

@@ -53,8 +53,10 @@ class CLIPEncoder:
         )
 
     @torch.inference_mode()
-    def encode_images(self, image_paths, batch_size=8):
+    def encode_images(self, image_paths, batch_size=None):
 
+        if batch_size is None:
+            batch_size = 1 if self.device == "cpu" else 8
         embeddings = []
 
         with self.lock:

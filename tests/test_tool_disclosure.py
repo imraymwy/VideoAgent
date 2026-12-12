@@ -51,11 +51,12 @@ class DisclosureTest(unittest.IsolatedAsyncioTestCase):
 
         for prompt in prompts:
             self.assertIn('{"name": "read_label", "summary": "读取标签。"}', prompt)
-        self.assertEqual(bindings[0], ["tool_search"])
+        self.assertEqual(bindings[0], ["write_todos", "tool_search", "load_tools"])
         self.assertTrue(all(tools.count("read_label") == 1 for tools in bindings[1:4]))
-        self.assertEqual(bindings[4], ["tool_search"])
+        self.assertEqual(bindings[4], ["write_todos", "tool_search", "load_tools"])
         by_id = {m.tool_call_id: m.content for m in observations}
         self.assertIn("tool_reference", by_id["search"])
-        self.assertEqual(by_id["repeat"], by_id["search"])
-        self.assertIn("not available", by_id["early"])
+        self.assertIn("already_loaded", by_id["repeat"])
+        self.assertIn("newly_loaded", by_id["search"])
+        self.assertIn("tool_schema_recovered", by_id["early"])
         self.assertEqual(by_id["read"], "ok")

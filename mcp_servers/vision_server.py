@@ -27,7 +27,10 @@ def get_video_info(video_path: str) -> dict:
 def extract_frames(
     video_path: str,
     interval_seconds: float = 1.0,
-    max_frames: int = 8
+    max_frames: int = 8,
+    start_seconds: float = 0.0,
+    end_seconds: float | None = None,
+    sampling_mode: str = "interval"
 ) -> dict:
     """
     Batch extract multiple video frames at regular temporal intervals.
@@ -38,6 +41,11 @@ def extract_frames(
     Args:
         video_path: Input video file path.
         interval_seconds: Time interval between sampled frames.
+        start_seconds: Inclusive start time in seconds.
+        end_seconds: Exclusive end time; None means video end.
+        sampling_mode: "uniform" spreads max_frames across the requested range;
+            "interval" samples at interval_seconds and stops at max_frames.
+            Use uniform for coarse whole-video exploration.
         max_frames: Maximum number of frames to extract.
 
     Returns image paths, frame indices and actual timestamps.
@@ -54,7 +62,10 @@ def extract_frames(
     return _extract_frames(
         video_path=video_path,
         interval_seconds=interval_seconds,
-        max_frames=max_frames
+        max_frames=max_frames,
+        start_seconds=start_seconds,
+        end_seconds=end_seconds,
+        sampling_mode=sampling_mode
     )
 
 
@@ -311,10 +322,13 @@ def read_detection_details(
 
 
 @mcp.tool()
-def build_video_index(
+async def build_video_index(
     video_path: str,
     interval_seconds: float = 1.0,
-    max_frames: int = 100
+    max_frames: int = 100,
+    start_seconds: float = 0.0,
+    end_seconds: float | None = None,
+    sampling_mode: str = "interval"
 ) -> dict:
     """
     Build a reusable CLIP and FAISS multimodal video index for natural-language frame retrieval.
@@ -325,6 +339,11 @@ def build_video_index(
     Args:
         video_path: Input video file path.
         interval_seconds: Temporal sampling interval.
+        start_seconds: Inclusive start time in seconds.
+        end_seconds: Exclusive end time; None means video end.
+        sampling_mode: "uniform" spreads max_frames across the requested range;
+            "interval" samples at interval_seconds and stops at max_frames.
+            Use uniform for coarse whole-video exploration.
         max_frames: Maximum number of indexed frames.
 
     Returns index_id, indexed frame count,
@@ -340,22 +359,26 @@ def build_video_index(
     - Events between sampled frames may be missed.
     """
 
-    from retrieval.video_index import (
-        build_video_index as _build_video_index
-    )
+    from retrieval.index_worker import run_index_tool
 
-    return _build_video_index(
+    return await run_index_tool(
+        "build_video_index",
         video_path=video_path,
         interval_seconds=interval_seconds,
-        max_frames=max_frames
+        max_frames=max_frames,
+        start_seconds=start_seconds,
+        end_seconds=end_seconds,
+        sampling_mode=sampling_mode
     )
 
 
 @mcp.tool()
-def search_video(
+async def search_video(
     index_id: str,
     query: str,
-    top_k: int = 5
+    top_k: int = 5,
+    start_seconds: float | None = None,
+    end_seconds: float | None = None
 ) -> dict:
     """
     Retrieve semantically relevant video frames using natural-language queries; returns ranked candidates rather than verified detections.
@@ -370,6 +393,9 @@ def search_video(
         index_id: Identifier of an existing video index.
         query: Concise English visual description.
         top_k: Number of ranked candidate frames to retrieve.
+        start_seconds: Optional inclusive lower time bound.
+        end_seconds: Optional exclusive upper time bound.
+        Bounds filter existing indexed frames; they do not add new frames.
 
     Example queries:
         "a red car"
@@ -394,12 +420,15 @@ def search_video(
       from the entire video.
     """
 
-    from retrieval.video_index import search_video as _search_video
+    from retrieval.index_worker import run_index_tool
 
-    return _search_video(
+    return await run_index_tool(
+        "search_video",
         index_id=index_id,
         query=query,
-        top_k=top_k
+        top_k=top_k,
+        start_seconds=start_seconds,
+        end_seconds=end_seconds
     )
 
 

@@ -21,6 +21,10 @@ class VideoRecord(TypedDict, total=False):
 class ToolAgentState(MessagesState):
 
     # Current Task
+    todos: list[dict]
+    deadline: float
+    index_unavailable: bool
+    completion_status: str
     current_query: str
 
     active_video: str

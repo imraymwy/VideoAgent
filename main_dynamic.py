@@ -3,28 +3,38 @@ import asyncio
 
 from langgraph.errors import GraphRecursionError
 
-from clients.mcp_client import connect_mcp_tools
+from clients.mcp_connection_manager import MCPConnectionManager
 from agent.dynamic_tool_agent import DynamicToolAgent
 
 
 async def main():
 
-    async with connect_mcp_tools() as tools:
-
-        agent = DynamicToolAgent(tools)
+    manager = MCPConnectionManager()
+    tools = await manager.start()
+    try:
+        agent = DynamicToolAgent(tools, mcp_manager=manager)
 
         print("=" * 60)
         print("Video Intelligence Agent v1.0")
         print("MCP + Dynamic Tool Retrieval + Context Engineering")
         print("输入 exit 退出")
-        print("输入 reset 开启新会话")
+        print("输入 reset 开启新会话；输入 /paste 后可粘贴多行任务，单独一行 /send 提交")
         print("=" * 60)
 
         while True:
 
-            user_input = await asyncio.to_thread(
-                input, "\nUser: "
-            )
+            try:
+                user_input = await asyncio.to_thread(input, "\nUser: ")
+                if user_input.strip() == "/paste":
+                    lines = []
+                    while True:
+                        line = await asyncio.to_thread(input, "... ")
+                        if line.strip() == "/send":
+                            break
+                        lines.append(line)
+                    user_input = "\n".join(lines)
+            except EOFError:
+                break
 
             user_input = user_input.strip()
 
@@ -61,6 +71,9 @@ async def main():
                 print(f"[Error] {exc}")
 
                 agent.reset()
+
+    finally:
+        await manager.close()
 
 
 if __name__ == "__main__":

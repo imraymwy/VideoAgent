@@ -139,103 +139,102 @@ def extract_frame_at_timestamp(
         cap.release()
 
 
+def resolve_frame_range(fps, total_frames, start_seconds=0.0, end_seconds=None):
+    """Resolve a half-open time range [start, end) on the frame/FPS timeline."""
+    if not math.isfinite(fps) or fps <= 0 or total_frames < 1:
+        raise ValueError("Invalid video FPS or frame count")
+    duration = total_frames / fps
+    end = duration if end_seconds is None else end_seconds
+    if not all(isinstance(x, (int, float)) and not isinstance(x, bool)
+               and math.isfinite(x) for x in (start_seconds, end)):
+        raise ValueError("Invalid time range")
+    # get_video_info publishes duration to two decimal places.
+    if end > duration and end == round(duration, 2):
+        end = duration
+    if not 0 <= start_seconds < end <= duration + 1e-9:
+        raise ValueError(f"Expected 0 <= start < end <= {duration:.6f}")
+    end = min(end, duration)
+    first = max(0, math.ceil(start_seconds * fps - 1e-9))
+    stop = min(total_frames, math.ceil(end * fps - 1e-9))
+    if first >= stop:
+        raise ValueError("Requested range contains no frame timestamps")
+    return first, stop, end
+
+
+def plan_frame_indices(first, stop, fps, interval_seconds, max_frames, sampling_mode):
+    if type(max_frames) is not int or not 1 <= max_frames <= 100:
+        raise ValueError("max_frames must be an integer from 1 to 100")
+    if not math.isfinite(interval_seconds) or interval_seconds <= 0:
+        raise ValueError("interval_seconds must be positive and finite")
+    if sampling_mode == "uniform":
+        n = min(stop - first, max_frames)
+        if n == 1:
+            return [(first + stop - 1) // 2], False
+        return [first + i * (stop - first - 1) // (n - 1)
+                for i in range(n)], False
+    if sampling_mode != "interval":
+        raise ValueError("sampling_mode must be interval or uniform")
+    step = max(1, round(fps * interval_seconds))
+    candidates = range(first, stop, step)
+    return list(candidates[:max_frames]), len(candidates) > max_frames
+
+
 def extract_frames(
     video_path: str,
     interval_seconds: float = 1.0,
-    max_frames: int = 20
+    max_frames: int = 20,
+    start_seconds: float = 0.0,
+    end_seconds: float | None = None,
+    sampling_mode: str = "interval"
 ) -> dict:
-
-    if not math.isfinite(interval_seconds):
-        raise ValueError("时间间隔必须为有限数值")
-
-    if interval_seconds <= 0:
-        raise ValueError("时间间隔必须大于0")
-
-    if not isinstance(max_frames, int):
-        raise ValueError("max_frames必须为整数")
-
-    if not 1 <= max_frames <= 100:
-        raise ValueError("抽帧数量必须在1到100之间")
-
     path = resolve_video_path(video_path)
-
     cap = cv2.VideoCapture(str(path))
-
     frames = []
-
-    output_dir = (
-        OUTPUT_ROOT / "frames" /
-        f"{path.stem}_{uuid4().hex[:8]}"
-    )
-
+    output_dir = OUTPUT_ROOT / "frames" / f"{path.stem}_{uuid4().hex[:8]}"
     try:
         if not cap.isOpened():
             raise RuntimeError("无法打开视频")
-
         fps = cap.get(cv2.CAP_PROP_FPS)
-
-        total_frames = int(
-            cap.get(cv2.CAP_PROP_FRAME_COUNT)
+        total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        first, stop, end = resolve_frame_range(fps, total_frames, start_seconds, end_seconds)
+        indices, truncated = plan_frame_indices(
+            first, stop, fps, interval_seconds, max_frames, sampling_mode
         )
-
-        if not math.isfinite(fps) or fps <= 0:
-            raise RuntimeError("无法获取有效帧率")
-
-        frame_step = max(
-            1, round(fps * interval_seconds)
-        )
-
-        output_dir.mkdir(
-            parents=True,
-            exist_ok=True
-        )
-
-        for frame_index in range(
-            0, total_frames, frame_step
-        ):
-
-            if len(frames) >= max_frames:
-                break
-
-            cap.set(
-                cv2.CAP_PROP_POS_FRAMES,
-                frame_index
-            )
-
+        output_dir.mkdir(parents=True, exist_ok=True)
+        failed_indices = []
+        for frame_index in indices:
+            if not cap.set(cv2.CAP_PROP_POS_FRAMES, frame_index):
+                failed_indices.append(frame_index)
+                continue
             success, frame = cap.read()
-
             if not success:
-                break
-
-            filename = (
-                f"frame_{frame_index:06d}.jpg"
-            )
-
-            image_path = output_dir / filename
-
-            if not cv2.imwrite(
-                str(image_path), frame
-            ):
+                failed_indices.append(frame_index)
+                continue
+            image_path = output_dir / f"frame_{frame_index:06d}.jpg"
+            if not cv2.imwrite(str(image_path), frame):
                 raise RuntimeError("图片保存失败")
-
             frames.append({
                 "frame_index": frame_index,
-                "timestamp_seconds": round(
-                    frame_index / fps, 3
-                ),
-                "image_path": str(
-                    image_path.relative_to(PROJECT_ROOT)
-                )
+                "timestamp_seconds": round(frame_index / fps, 3),
+                "image_path": str(image_path.relative_to(PROJECT_ROOT))
             })
-
+        if not frames:
+            raise RuntimeError("No requested frames could be decoded")
         return {
-            "video_path": str(
-                path.relative_to(PROJECT_ROOT)
-            ),
+            "video_path": str(path.relative_to(PROJECT_ROOT)),
+            "fps": fps,
             "interval_seconds": interval_seconds,
+            "sampling_mode": sampling_mode,
+            "requested_start_seconds": start_seconds,
+            "requested_end_seconds": end,
+            "planned_count": len(indices),
             "extracted_count": len(frames),
+            "truncated_by_limit": truncated,
+            "sampling_complete": not failed_indices,
+            "failed_frame_indices": failed_indices,
+            "first_timestamp": frames[0]["timestamp_seconds"],
+            "last_timestamp": frames[-1]["timestamp_seconds"],
             "frames": frames
         }
-
     finally:
         cap.release()

@@ -3,6 +3,7 @@ import asyncio
 import json
 import logging
 import time
+import re
 from contextlib import AsyncExitStack
 
 import anyio
@@ -20,6 +21,49 @@ TRANSPORT_ERRORS = (anyio.ClosedResourceError, anyio.BrokenResourceError,
 class MCPInfrastructureError(RuntimeError):
     """Terminal infrastructure failure, not a prompt or argument error."""
 
+class MCPReturnedTransportError(ConnectionError):
+    """Transport failure wrapped in an adapter result."""
+
+def is_returned_transport_error(message):
+
+    content = message.content
+
+    if isinstance(content, str):
+        texts = [content]
+
+    elif isinstance(content, list):
+        texts = [
+            item["text"]
+            for item in content
+            if isinstance(item, dict)
+            and item.get("type") == "text"
+            and isinstance(item.get("text"), str)
+        ]
+
+    else:
+        return False
+
+    if len(texts) != 1:
+        return False
+
+    text = texts[0].strip()
+
+    pattern = (
+        r"Error:\s*(?:"
+        r"ClosedResourceError\(\)|"
+        r"BrokenResourceError\(\)|"
+        r"EndOfStream\(\)|"
+        r"McpError\(['\"](?:Connection closed|"
+        r"Session closed|Transport closed)['\"]\)"
+        r")"
+        r"(?:\s*Please fix your mistakes\.)?"
+    )
+
+    return re.fullmatch(
+        pattern,
+        text,
+        flags=re.IGNORECASE
+    ) is not None
 
 def is_transport_error(exc):
     if isinstance(exc, BaseExceptionGroup):
@@ -157,11 +201,51 @@ class MCPConnectionManager:
                     self.cleanup_failed = True
 
     async def _call(self, call):
+
         async with asyncio.timeout(self.tool_timeout):
-            result = await self.raw_tools[call["name"]].ainvoke({**call, "type": "tool_call"})
+
+            result = await self.raw_tools[
+                call["name"]
+            ].ainvoke({
+                **call,
+                "type": "tool_call"
+            })
+
         if not isinstance(result, ToolMessage):
-            raise TypeError("MCP adapter did not return ToolMessage for ToolCall")
+
+            raise TypeError(
+                "MCP adapter did not return "
+                "ToolMessage for ToolCall"
+            )
+
+        if is_returned_transport_error(result):
+
+            # 额外检查当前连接状态，避免仅根据文本
+            # 判断底层通信是否真的断开。
+            try:
+
+                async with asyncio.timeout(
+                    self.probe_timeout
+                ):
+                    await self.session.list_tools()
+
+            except Exception as exc:
+
+                raise MCPReturnedTransportError(
+                    "MCP adapter returned a transport "
+                    "error and connection probe failed"
+                ) from exc
+
+            logger.warning(
+                "Adapter returned a transport-like error "
+                "but the MCP connection probe succeeded"
+            )
+
+            # 不将此次失败标记为正常工具执行成功。
+            return result
+
         self.last_verified = time.time()
+
         return result
 
     async def _invoke(self, call):

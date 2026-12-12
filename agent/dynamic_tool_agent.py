@@ -1,5 +1,8 @@
+import asyncio
 import json
+import math
 import os
+import re
 import time
 from uuid import uuid4
 from agent.state_manager import StateManager
@@ -42,7 +45,7 @@ from config.prompts import SYSTEM_PROMPT
 
 from retrieval.tool_retriever import ToolRetriever
 
-from tools.meta_tools import tool_search, load_tools
+from tools.meta_tools import tool_search, load_tools, write_todos, update_plan
 
 from agent.tool_state import ToolAgentState
 
@@ -73,6 +76,9 @@ Respond in the user's language.
 """
 
 
+INDEX_TOOLS = {"build_video_index", "search_video"}
+
+
 class DynamicToolAgent:
 
     def __init__(
@@ -84,6 +90,11 @@ class DynamicToolAgent:
         tracker=None
         ):
 
+        self.max_llm = int(os.getenv("AGENT_MAX_LLM_CALLS", "48"))
+        self.max_tools = int(os.getenv("AGENT_MAX_TOOL_CALLS", "120"))
+        self.max_seconds = float(os.getenv("AGENT_MAX_SECONDS", "900"))
+        if min(self.max_llm, self.max_tools, self.max_seconds) <= 0 or not math.isfinite(self.max_seconds):
+            raise ValueError("Execution budgets must be positive and finite")
         self.tools = tools
         self.mcp_manager = mcp_manager
 
@@ -123,6 +134,8 @@ class DynamicToolAgent:
         if len(self.tool_map) != len(self.tools):
             raise ValueError("Duplicate registered tool names")
 
+        if write_todos.name in self.tool_map:
+            raise ValueError("Reserved tool name: write_todos")
         if self.enable_retrieval:
             reserved = {tool_search.name, load_tools.name}
             conflicts = reserved.intersection(self.tool_map)
@@ -177,6 +190,35 @@ class DynamicToolAgent:
             self.thread_id
         )
 
+    @staticmethod
+    def resolve_frame_references(answer, messages):
+        """Expand abbreviated frame names only when the current task identifies one file."""
+        if not isinstance(answer, str) or ".jpg" not in answer:
+            return answer
+        paths = {}
+        for message in reversed(messages):
+            if isinstance(message, HumanMessage):
+                break
+            if not isinstance(message, ToolMessage) or message.status == "error":
+                continue
+            if message.name not in {"extract_frames", "extract_frame_at_timestamp"}:
+                continue
+            result = parse_tool_result(message.content) or {}
+            for frame in result.get("frames", [result]):
+                path = frame.get("image_path")
+                if isinstance(path, str):
+                    paths.setdefault(path.rsplit("/", 1)[-1], set()).add(path)
+
+        def expand(match):
+            candidates = paths.get(match.group(), set())
+            return next(iter(candidates)) if len(candidates) == 1 else match.group()
+
+        return re.sub(r"(?<![\w/.-])frame_\d+\.jpg(?![\w./-])", expand, answer)
+
+    def remaining_seconds(self, state):
+        deadline = state.get("deadline")
+        return self.max_seconds if deadline is None else deadline - time.time()
+
     async def agent_node(
         self,
         state: ToolAgentState
@@ -184,14 +226,20 @@ class DynamicToolAgent:
 
         print("\n[Node] Agent")
 
+        if self.remaining_seconds(state) <= 0 or state.get("llm_calls", 0) >= self.max_llm:
+            return self.partial_result(state, "执行预算已耗尽")
         selected = [
             self.tool_map[name]
             for name in state.get("selected_tool_names", [])
         ]
 
-        active_tools = list(selected)
+        review = state.get("completion_status") == "continue_plan"
+        index_unavailable = state.get("index_unavailable", False)
+        if index_unavailable:
+            selected = [tool for tool in selected if tool.name not in INDEX_TOOLS]
+        active_tools = [write_todos] if review else [*selected, write_todos]
 
-        if self.enable_retrieval:
+        if self.enable_retrieval and not review:
             active_tools.extend([tool_search, load_tools])
 
         print(
@@ -220,11 +268,28 @@ class DynamicToolAgent:
 
         # 每轮根据当前State重新绑定工具。
         model = self.llm.bind_tools(
-            active_tools
+            active_tools, **({"tool_choice": write_todos.name} if review else {})
         )
 
-        prompt = SYSTEM_PROMPT
+        prompt = SYSTEM_PROMPT + (
+            "\nFor tasks requiring evidence gathering across multiple steps, call write_todos first. "
+            "Skip planning for simple requests. Update progress immediately after observing results. "
+            "Reuse completed work, cover every requested deliverable, and revise scope only with justification. "
+            "开放式视觉分析先用 load_tools 加载 extract_frames 和 visual_question_answer，"
+            "对整段视频，第一次抽帧显式传 sampling_mode='uniform', max_frames=8，并省略 start_seconds 和 end_seconds。"
+            "默认 interval 模式只会取片头数秒。确认中后段人物、剧情发展及结局；不能从片头认定全部主要角色。"
+            "初次均匀采样的 max_frames 应与一次视觉问答的容量匹配（最多 8 张），先观察，再对证据不足的区间补采。"
+            "search_video 只接受工具已返回且匹配当前视频的 index_id。"
+            "已有截图可直接引用，逐项配对观察、实际时间戳和原始 image_path。"
+            "Todo 按用户交付项填写。索引是按特定目标检索的可选工具。剧情与关系分析可按已核验的时间顺序组织；证据有缺口时定点补采。每个角色或阶段引用实际时间戳和可点击的完整截图路径。"
+            "核对报告草稿覆盖所有交付项后，用 write_todos 更新状态，再向用户提交全文。"
+            "Complete items only with supporting evidence. If blocked, start the answer with [PARTIAL] and list remaining work."
+        )
 
+        if index_unavailable:
+            prompt += "\nIndex processing stopped before a usable result was returned. Index tools are unavailable for this task. Use observed frames or independent frame extraction and visual QA. Revise optional implementation steps with a reason. If the user explicitly required the index, return [PARTIAL]."
+        if review:
+            prompt += "\nThe preceding draft is unsubmitted. Compare it with each open todo. Update finished items via write_todos, gather missing evidence, then deliver the complete report. If blocked, report [PARTIAL] and the blocker."
         if self.enable_retrieval:
             prompt += "\n" + DYNAMIC_PROMPT
             if self.enable_catalog:
@@ -239,13 +304,17 @@ class DynamicToolAgent:
             prompt
         )
 
+        if review:
+            messages.append(HumanMessage(content=(
+                "请现在调用 write_todos，依据已有证据逐项核对状态并保留稳定 id。"
+                "仍缺证据的事项保持未完成。随后继续执行或交付包含时间戳、完整截图路径的报告。"
+            )))
         start = time.perf_counter()
 
         try:
 
-            response = await model.ainvoke(
-                messages
-            )
+            response = await asyncio.wait_for(model.ainvoke(messages), self.remaining_seconds(state))
+
 
         except Exception as exc:
 
@@ -271,7 +340,10 @@ class DynamicToolAgent:
                 injected_message_count=len(messages)
             )
 
-            raise
+            return {
+                **self.partial_result(state, f"模型调用失败 ({type(exc).__name__})"),
+                "llm_calls": state.get("llm_calls", 0) + 1,
+            }
 
         elapsed = time.perf_counter() - start
 
@@ -345,8 +417,25 @@ class DynamicToolAgent:
         usage = response.usage_metadata or {}
 
 
+        final = {"messages": [response], "completion_status": "running"}
+        if not response.tool_calls:
+            if any(t["status"] != "completed" for t in state.get("todos", [])):
+                reason = "模型停止时仍有未完成事项"
+                if isinstance(response.content, str) and response.content.startswith("[PARTIAL]"):
+                    reason = response.content.removeprefix("[PARTIAL]").strip()
+                if str(response.content).startswith("[PARTIAL]") or state.get("completion_status") == "continue_plan":
+                    final = self.partial_result(state, reason)
+                else:
+                    final = {"messages": [response], "completion_status": "continue_plan"}
+            elif isinstance(response.content, str) and response.content.startswith("[PARTIAL]"):
+                final["completion_status"] = "partial"
+            else:
+                final["completion_status"] = "completed"
+                answer = self.resolve_frame_references(response.content, state["messages"])
+                if answer != response.content:
+                    final["messages"] = [response.model_copy(update={"content": answer})]
         return {
-            "messages": [response],
+            **final,
 
             "llm_calls": state.get(
                 "llm_calls", 0
@@ -383,6 +472,18 @@ class DynamicToolAgent:
 
         normal_calls = []
 
+        todos = state.get("todos", [])
+        prior_tools = set()
+        if not todos:
+            for message in reversed(state["messages"]):
+                if isinstance(message, HumanMessage):
+                    break
+                if isinstance(message, ToolMessage) and message.name in self.tool_map and message.status == "success":
+                    result = parse_tool_result(message.content)
+                    if result and "error" not in result and result.get("status") != "error":
+                        prior_tools.add(message.name)
+        admitted = 0
+        stopped = None
         for call in calls:
 
             name = call["name"]
@@ -391,7 +492,23 @@ class DynamicToolAgent:
             event_kind = None
 
             # Meta tools are handled locally, never sent to the MCP server.
-            if self.enable_retrieval and name == tool_search.name:
+            if state.get("tool_calls", 0) + admitted >= self.max_tools or self.remaining_seconds(state) <= 0:
+                stopped = "工具调用或时间预算已耗尽"
+                results.append(ToolMessage(content=stopped, tool_call_id=call["id"], name=name, status="error"))
+                continue
+            admitted += 1
+            if name == write_todos.name:
+                event_kind = "planning"
+                try:
+                    updated = update_plan(todos, call["args"])
+                    self.resource_tracker.record("todo_update", previous=todos, todos=updated,
+                                                 reason=call["args"].get("reason"))
+                    todos = updated
+                    msg, status = json.dumps(todos, ensure_ascii=False), "success"
+                except ValueError as exc:
+                    msg, status = str(exc), "error"
+                results.append(ToolMessage(content=msg, tool_call_id=call["id"], name=name, status=status))
+            elif self.enable_retrieval and name == tool_search.name:
                 event_kind = "search"
                 query = call["args"].get("query")
                 valid = isinstance(query, str) and bool(query.strip())
@@ -457,6 +574,16 @@ class DynamicToolAgent:
                     status="success" if success else "error",
                 ))
 
+            elif state.get("index_unavailable") and name in INDEX_TOOLS:
+                event_kind = "not_loaded"
+                results.append(ToolMessage(name=name, tool_call_id=call["id"], status="error",
+                                           content="Index outcome unknown. Use direct video evidence; index tools are disabled for this task."))
+            elif name in allowed_names and not todos and len(prior_tools) >= 2 and name not in prior_tools:
+                event_kind = "planning_required"
+                results.append(ToolMessage(
+                    name=name, tool_call_id=call["id"], status="error",
+                    content="This task now spans multiple capabilities. Call write_todos with progress so far, then continue. This call was not executed.",
+                ))
             elif name in allowed_names:
                 normal_calls.append(call)
                 event_kind = "business"
@@ -579,7 +706,7 @@ class DynamicToolAgent:
             try:
 
                 if self.mcp_manager is None:
-                    output = await self.tool_node.ainvoke(normal_calls)
+                    output = await asyncio.wait_for(self.tool_node.ainvoke(normal_calls), self.remaining_seconds(state))
                 else:
                     # Stable dispatch facade: cached agents keep schemas, not
                     # executable references to a previous connection.
@@ -592,11 +719,18 @@ class DynamicToolAgent:
                                 fatal=True, executed=False,
                             )
                         else:
-                            message = await self.mcp_manager.invoke(call)
+                            message = await asyncio.wait_for(self.mcp_manager.invoke(call), self.remaining_seconds(state))
                         output.append(message)
                         parsed = parse_tool_result(message.content) or {}
                         fatal = fatal or parsed.get("infrastructure_failure") is True
 
+            except TimeoutError:
+                stopped = "工具超时，未确认执行结果"
+                if self.mcp_manager is None:
+                    output = []
+                returned = {m.tool_call_id for m in output}
+                output.extend(ToolMessage(content=stopped, name=c["name"], tool_call_id=c["id"], status="error")
+                              for c in normal_calls if c["id"] not in returned)
             except Exception as exc:
 
                 self.resource_tracker.record(
@@ -882,12 +1016,35 @@ class DynamicToolAgent:
 
         return {
             "messages": results,
+            "todos": todos,
+            "completion_status": stopped or "running",
             "selected_tool_names": names,
             "video_records": memory_state["video_records"],
             "active_video": memory_state["active_video"],
             "tool_calls": state.get("tool_calls", 0)
-                        + len(calls)
+                        + admitted
         }
+
+    @staticmethod
+    def partial_result(state, reason):
+        todos = state.get("todos", [])
+        done = [t["content"] for t in todos if t["status"] == "completed"]
+        pending = [t["content"] for t in todos if t["status"] != "completed"]
+        evidence = []
+        for message in reversed(state["messages"]):
+            if isinstance(message, HumanMessage):
+                break
+            if isinstance(message, ToolMessage) and message.name not in {
+                write_todos.name, load_tools.name, tool_search.name
+            } and message.status != "error":
+                parsed = parse_tool_result(message.content)
+                if parsed and ("error" in parsed or parsed.get("status") == "error"):
+                    continue
+                content = json.dumps(parsed, ensure_ascii=False) if parsed else str(message.content)
+                evidence.append(f"{message.name}: {content[:1600]}")
+        answer = "\n".join(["任务部分完成：" + reason, "已完成：" + ("、".join(done) or "无已确认事项"),
+                            *reversed(evidence), "待完成：" + ("、".join(pending) or state.get("current_query", ""))])
+        return {"messages": [AIMessage(content=answer)], "completion_status": "partial"}
 
     async def get_state(self):
 
@@ -910,16 +1067,21 @@ class DynamicToolAgent:
             if not isinstance(message, ToolMessage):
                 break
             parsed = parse_tool_result(message.content) or {}
+            if message.name in INDEX_TOOLS and parsed.get("error_type") == "index_worker_terminated":
+                return "use_evidence"
             if parsed.get("infrastructure_failure") is True:
+                if parsed.get("error_type") == "mcp_batch_skipped":
+                    continue
+                if message.name == "build_video_index" and parsed.get("error_type") == "mcp_execution_unknown":
+                    return "use_evidence"
                 return "infrastructure_failure"
-        return "agent"
+        return "partial" if state.get("completion_status") not in (None, "running") else "agent"
 
     async def infrastructure_failure(self, state):
         # Commit a complete AI/tool transcript before reporting API failure.
-        return {"messages": [AIMessage(
-            content="MCP 服务暂时不可用，或工具执行状态未知。本次任务未完成；请稍后重试。",
-            additional_kwargs={"infrastructure_failure": True},
-        )]}
+        result = self.partial_result(state, "MCP 服务不可用，或工具执行状态未知")
+        result["messages"][0].additional_kwargs["infrastructure_failure"] = True
+        return result
 
     def build_graph(self):
 
@@ -941,16 +1103,21 @@ class DynamicToolAgent:
 
         builder.add_conditional_edges(
             "agent",
-            tools_condition,
+            lambda state: "agent" if state.get("completion_status") == "continue_plan" else tools_condition(state),
             {
+                "agent": "agent",
                 "tools": "tools",
                 "__end__": END
             }
         )
 
+        builder.add_node("partial", lambda state: self.partial_result(state, state["completion_status"]))
+        builder.add_edge("partial", END)
+        builder.add_node("use_evidence", lambda state: {"index_unavailable": True, "completion_status": "running"})
+        builder.add_edge("use_evidence", "agent")
         builder.add_node("infrastructure_failure", self.infrastructure_failure)
         builder.add_conditional_edges("tools", self.route_after_tools, {
-            "agent": "agent", "infrastructure_failure": "infrastructure_failure",
+            "agent": "agent", "partial": "partial", "use_evidence": "use_evidence", "infrastructure_failure": "infrastructure_failure",
         })
         builder.add_edge("infrastructure_failure", END)
 
@@ -968,7 +1135,7 @@ class DynamicToolAgent:
             "configurable": {
                 "thread_id": self.thread_id
             },
-            "recursion_limit": 25
+            "recursion_limit": 2 * self.max_llm + 5
         }
 
         task_id = (
@@ -1026,6 +1193,9 @@ class DynamicToolAgent:
                     }
                 ),
 
+                "todos": [], "index_unavailable": False, "deadline": time.time() + self.max_seconds,
+                "completion_status": "running",
+                "llm_calls": 0, "tool_calls": 0, "input_tokens": 0, "output_tokens": 0,
                 "current_query": user_input
             }
             result = None
@@ -1046,7 +1216,7 @@ class DynamicToolAgent:
             if final_message.additional_kwargs.get("infrastructure_failure") is True:
                 raise MCPInfrastructureError(str(answer))
 
-            status = "completed"
+            status = result.get("completion_status", "completed")
 
             elapsed = (
                 time.perf_counter() - start

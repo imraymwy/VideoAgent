@@ -150,6 +150,7 @@ class ContextBuilder:
         )
 
         context = {
+            "current_task_todos": state.get("todos", []),
             "active_video": (
                 active_video
                 if not explicit_videos
