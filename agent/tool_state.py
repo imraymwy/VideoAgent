@@ -21,7 +21,17 @@ class VideoRecord(TypedDict, total=False):
 class ToolAgentState(MessagesState):
 
     # Current Task
+    deliverables: list[str]
+    original_goal: str
+    goal_review: dict
+    evidence_bank: dict
+    plan_versions: list[dict]
+    replans: int
+    stalled_steps: int
+    expert_tokens: int
     todos: list[dict]
+    report_draft: str
+    delivery_issue: str
     deadline: float
     index_unavailable: bool
     completion_status: str

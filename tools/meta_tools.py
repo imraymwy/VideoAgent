@@ -44,11 +44,12 @@ class TodoUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     todos: list[Todo] = Field(min_length=1, max_length=64)
     reason: TodoText | None = None
+    requirements: list[TodoText] | None = Field(default=None, min_length=1, max_length=64)
 
 
 @tool(args_schema=TodoUpdate)
-def write_todos(todos: list[Todo], reason: str | None = None) -> str:
-    """Replace the current task plan. Use stable ids. Supply reason when revising scope or reopening work."""
+def write_todos(todos: list[Todo], reason: str | None = None, requirements: list[str] | None = None) -> str:
+    """Replace the task plan using stable ids. On the first plan, list the original user deliverables in requirements, independently from execution steps. Explain scope changes or reopened work."""
     return "Plan update requested"
 
 

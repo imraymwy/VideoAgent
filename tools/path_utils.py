@@ -5,6 +5,8 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
+VQA_BATCH_SIZE = 8
+
 VIDEO_ROOT = (PROJECT_ROOT / "data/videos").resolve()
 
 OUTPUT_ROOT = (PROJECT_ROOT / os.getenv("VIDEOAGENT_OUTPUT_DIR", "outputs")).resolve()

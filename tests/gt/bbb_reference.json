@@ -1,0 +1,50 @@
+{
+  "video": "big_buck_bunny.mp4",
+  "reference_type": "independent_source_based_reference_draft",
+  "human_verified": false,
+  "local_video_verified": false,
+  "language": "zh-CN",
+  "timestamp_policy": "未逐帧核验本地版本，不提供虚构时间戳；事件按叙事顺序排列。人工复核后填写时间区间。",
+  "sources": [
+    {"id":"S1","url":"https://www.youtube.com/watch?v=YE7VzlLtp-4","type":"Blender官方影片及简介"},
+    {"id":"S2","url":"https://studio.blender.org/projects/big-buck-bunny/55f32d182beb33008635b085/?asset=244","type":"官方角色资料"},
+    {"id":"S3","url":"https://en.wikipedia.org/wiki/Big_Buck_Bunny","type":"辅助剧情梗概"}
+  ],
+  "characters": [
+    {"id":"C1","name":"Bunny / JC","identity":"体型巨大的兔子，主角","role":"由温和转为主动反击","sources":["S1","S2","S3"]},
+    {"id":"C2","name":"Frank / Frankie","identity":"飞鼠","role":"欺凌团伙首领","sources":["S2","S3"]},
+    {"id":"C3","name":"Rinky","identity":"红松鼠","role":"欺凌团伙成员","sources":["S2","S3"]},
+    {"id":"C4","name":"Gamera / Gimera","identity":"毛丝鼠（龙猫）","role":"欺凌团伙成员","sources":["S2","S3"]},
+    {"id":"C5","name":"Butterflies","identity":"蝴蝶，多个个体","role":"受害者及剧情转折相关角色","sources":["S2","S3"]}
+  ],
+  "events": [
+    {"id":"E1","description":"兔子在森林中享受平静生活，对自然和蝴蝶表现出喜爱。","characters":["C1","C5"],"weight":1,"start_seconds":null,"end_seconds":null,"sources":["S1","S3"]},
+    {"id":"E2","description":"三只啮齿动物组成欺凌团伙，用果实等物品骚扰其他生物和兔子。","characters":["C1","C2","C3","C4"],"weight":2,"start_seconds":null,"end_seconds":null,"sources":["S1","S3"]},
+    {"id":"E3","description":"两只蝴蝶遭到杀害，兔子也受到攻击；这些事件构成其决定反击的动机。","characters":["C1","C2","C3","C4","C5"],"weight":3,"start_seconds":null,"end_seconds":null,"sources":["S3"]},
+    {"id":"E4","description":"兔子放弃此前的忍让，主动准备一系列陷阱。","characters":["C1"],"weight":3,"start_seconds":null,"end_seconds":null,"sources":["S1","S3"]},
+    {"id":"E5","description":"Rinky和Gamera先后被兔子的陷阱制服。","characters":["C1","C3","C4"],"weight":2,"start_seconds":null,"end_seconds":null,"sources":["S3"]},
+    {"id":"E6","description":"Frank滑翔接近兔子时触发陷阱，最终落入兔子的控制。","characters":["C1","C2"],"weight":2,"start_seconds":null,"end_seconds":null,"sources":["S3"]},
+    {"id":"E7","description":"结局中Frank被当作风筝，蝴蝶牵引绳线；兔子对反击结果感到满意。","characters":["C1","C2","C5"],"weight":3,"start_seconds":null,"end_seconds":null,"sources":["S3"]}
+  ],
+  "relationships": [
+    {"from":"C2","to":["C3","C4"],"type":"首领与同伙"},
+    {"from":"C1","to":["C2","C3","C4"],"type":"被欺凌者与欺凌者，随后反击"},
+    {"from":"C1","to":["C5"],"type":"喜爱与保护倾向"}
+  ],
+  "causal_links": [
+    {"cause":["E2","E3"],"effect":"E4"},
+    {"cause":["E4"],"effect":"E5"},
+    {"cause":["E4"],"effect":"E6"},
+    {"cause":["E5","E6"],"effect":"E7"}
+  ],
+  "optional_events": [{"description":"片尾之后鸟对Frank作出排泄物恶作剧；须确认本地版本是否保留。","start_seconds":null,"end_seconds":null,"sources":["S3"]}],
+  "evaluation": {
+    "event_score":{"correct":1,"partial":0.5,"missing_or_wrong":0},
+    "weighted_event_recall":"sum(weight * event_score) / sum(weight)",
+    "character_names_required":false,
+    "separate_metrics":["角色身份一致性","角色关系正确性","因果链正确性","结局正确性","错误事实数量","视频证据支持率"],
+    "evidence_policy":"剧情正确与证据充分分开评分。截图路径存在不等于支持结论。时间区间未复核前不计算时间定位准确率。",
+    "leakage_policy":"仅供离线评估，不注入Agent prompt、工具索引、检索库或运行时上下文。",
+    "human_review_required":"独立人工观看本地视频，修订事件与身份、补录时间和证据帧，签署复核后方可作为人工ground truth。"
+  }
+}

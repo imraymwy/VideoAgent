@@ -157,3 +157,73 @@ class PlanningTests(unittest.IsolatedAsyncioTestCase):
         result = DynamicToolAgent.resolve_frame_references(
             "frame_01.jpg frame_02.jpg b/frame_01.jpg frame_09.jpg", messages)
         self.assertEqual(result, "a/frame_01.jpg frame_02.jpg b/frame_01.jpg frame_09.jpg")
+
+    async def test_delivery_retry_with_complete_plan(self):
+        from langchain_core.tools import tool
+
+        @tool
+        def extract_frames() -> dict:
+            """Return two observed frame references."""
+            return {"frames": [{"image_path": "shots/frame_01.jpg"}, {"image_path": "shots/frame_02.jpg"}]}
+
+        item = dict(id="evidence", content="收集两段画面", status="completed")
+        requests = []
+        replies = iter([
+            AIMessage(content="", tool_calls=[dict(name="extract_frames", id="frames", args={})]),
+            AIMessage(content="", tool_calls=[dict(name="write_todos", id="plan", args={"todos": [item]})]),
+            AIMessage(content="任务已完成。"),
+            AIMessage(content="第一段山景 frame_01.jpg，第二段水面 frame_02.jpg。"),
+        ])
+
+        class Model:
+            def bind_tools(self, tools):
+                return self
+
+            async def ainvoke(self, messages):
+                requests.append(messages[-1].content)
+                return next(replies)
+
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, ENABLE_TOOL_RETRIEVAL="false"), patch(
+            "agent.dynamic_tool_agent.create_llm", return_value=Model()
+        ):
+            agent = DynamicToolAgent([extract_frames], tracker=ResourceTracker(directory))
+            answer = await agent.run("分为2段，每段给出截图及描述")
+            self.assertIn("shots/frame_02.jpg", answer)
+            self.assertIn("仅引用 0 个", requests[-1])
+            self.assertEqual((await agent.get_state())["completion_status"], "completed")
+
+    async def test_failed_initial_review_restores_tool_choice(self):
+        bindings = []
+        replies = iter([
+            AIMessage(content="finished"),
+            AIMessage(content="", tool_calls=[dict(name="reflect_goal", id="bad",
+                                                   args={"reason": "checked"})]),
+            AIMessage(content="", tool_calls=[dict(name="recall_evidence", id="read",
+                                                   args={"evidence_id": "E1"})]),
+        ])
+
+        class Model:
+            def bind_tools(self, tools, **kwargs):
+                bindings.append(([tool.name for tool in tools], kwargs))
+                return self
+
+            async def ainvoke(self, messages):
+                return next(replies)
+
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "agent.dynamic_tool_agent.create_llm", return_value=Model()
+        ):
+            agent = DynamicToolAgent([], tracker=ResourceTracker(directory))
+            agent.execution_mode = "D"
+            agent.max_llm_calls = 3
+            state = agent.initial_state("Compare observations", "test")
+            state["evidence_bank"] = {
+                key: dict(tool="visual_question_answer", call_id=key)
+                for key in ("E1", "E2")
+            }
+            state = await agent.graph.ainvoke(state, config={"configurable":{"thread_id":"recover"}})
+            self.assertEqual(bindings[1][1], {"tool_choice": "reflect_goal"})
+            for index in (0, 2):
+                self.assertFalse(bindings[index][1])
+                self.assertIn("write_todos", bindings[index][0])
+            self.assertEqual(state["completion_status"], "partial")

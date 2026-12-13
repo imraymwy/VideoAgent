@@ -5,6 +5,8 @@ import os
 import re
 import time
 from uuid import uuid4
+from agent.frame_handoff import approved_paths, prepare_calls, verified_inputs
+from agent.goal_tracking import candidate_checks, reference_repeated_answers, annotate_evidence, save_note, collect_evidence, evidence_context, issues, read_original, reflect_goal, recall_evidence, validate_review, plan_followup, validate_followup
 from agent.state_manager import StateManager
 from agent.context_builder import ContextBuilder
 from langchain_core.messages import (
@@ -20,7 +22,7 @@ from observability.resource_tracker import (
     ResourceTracker
 )
 
-from tools.path_utils import OUTPUT_ROOT
+from tools.path_utils import OUTPUT_ROOT, PROJECT_ROOT
 
 from agent.state_manager import parse_tool_result
 from clients.mcp_connection_manager import MCPInfrastructureError, failed_message
@@ -95,6 +97,15 @@ class DynamicToolAgent:
         self.max_seconds = float(os.getenv("AGENT_MAX_SECONDS", "900"))
         if min(self.max_llm, self.max_tools, self.max_seconds) <= 0 or not math.isfinite(self.max_seconds):
             raise ValueError("Execution budgets must be positive and finite")
+        self.execution_mode = os.getenv("AGENT_EXECUTION_MODE", "D").upper()
+        if self.execution_mode not in {"A","B","C","D"}:
+            raise ValueError("AGENT_EXECUTION_MODE must be A, B, C or D")
+        self.max_tokens = int(os.getenv("AGENT_MAX_TOKENS", "500000"))
+        self.max_replans = int(os.getenv("AGENT_MAX_REPLANS", "4"))
+        self.max_stalled = int(os.getenv("AGENT_MAX_STALLED", "5"))
+        self.history_batches = int(os.getenv("AGENT_HISTORY_BATCHES", "6"))
+        if min(self.max_tokens, self.max_stalled, self.history_batches) < 1 or self.max_replans < 0:
+            raise ValueError("Invalid adaptive execution budget")
         self.tools = tools
         self.mcp_manager = mcp_manager
 
@@ -134,7 +145,7 @@ class DynamicToolAgent:
         if len(self.tool_map) != len(self.tools):
             raise ValueError("Duplicate registered tool names")
 
-        if write_todos.name in self.tool_map:
+        if {annotate_evidence.name, write_todos.name, reflect_goal.name, recall_evidence.name, plan_followup.name}.intersection(self.tool_map):
             raise ValueError("Reserved tool name: write_todos")
         if self.enable_retrieval:
             reserved = {tool_search.name, load_tools.name}
@@ -191,10 +202,7 @@ class DynamicToolAgent:
         )
 
     @staticmethod
-    def resolve_frame_references(answer, messages):
-        """Expand abbreviated frame names only when the current task identifies one file."""
-        if not isinstance(answer, str) or ".jpg" not in answer:
-            return answer
+    def frame_reference_paths(messages):
         paths = {}
         for message in reversed(messages):
             if isinstance(message, HumanMessage):
@@ -209,11 +217,38 @@ class DynamicToolAgent:
                 if isinstance(path, str):
                     paths.setdefault(path.rsplit("/", 1)[-1], set()).add(path)
 
+        return paths
+
+    @staticmethod
+    def resolve_frame_references(answer, messages):
+        """Expand abbreviated frame names only when the current task identifies one file."""
+        if not isinstance(answer, str) or ".jpg" not in answer:
+            return answer
+        paths = DynamicToolAgent.frame_reference_paths(messages)
+
         def expand(match):
             candidates = paths.get(match.group(), set())
             return next(iter(candidates)) if len(candidates) == 1 else match.group()
 
         return re.sub(r"(?<![\w/.-])frame_\d+\.jpg(?![\w./-])", expand, answer)
+
+    @staticmethod
+    def missing_delivery(state, answer):
+        """Check objectively countable screenshot requests against observed artifacts."""
+        query = state.get("current_query", "")
+        if not re.search(r"截图|screenshot", query, re.I):
+            return ""
+        paths = DynamicToolAgent.frame_reference_paths(state["messages"])
+        if not paths:
+            return ""  # Other tools and prior turns may also supply images.
+        required = 1
+        segments = re.search(r"(\d+)\s*(?:段|segments?\b)", query, re.I)
+        if segments and re.search(r"每段|each segment|per segment", query, re.I):
+            required = int(segments.group(1))
+        cited = sum(path in str(answer) for candidates in paths.values() for path in candidates)
+        if cited < required:
+            return f"正文需引用至少 {required} 个已观察截图路径，目前仅引用 {cited} 个。"
+        return ""
 
     def remaining_seconds(self, state):
         deadline = state.get("deadline")
@@ -228,6 +263,16 @@ class DynamicToolAgent:
 
         if self.remaining_seconds(state) <= 0 or state.get("llm_calls", 0) >= self.max_llm:
             return self.partial_result(state, "执行预算已耗尽")
+        consumed = sum(state.get(k, 0) for k in ("input_tokens","output_tokens","expert_tokens"))
+        if consumed >= self.max_tokens:
+            return self.partial_result(state, "Token预算已达到")
+        if state.get("stalled_steps", 0) >= self.max_stalled:
+            return self.partial_result(state, "连续工具轮次无进展")
+        bank = state.get("evidence_bank", {})
+        goal = state.get("goal_review", {})
+        visual = [e for e in bank.values() if e["tool"] == "visual_question_answer"]
+        adaptive = self.execution_mode in {"C","D"} and bool(visual) and (state.get("todos") or len(visual) > 1)
+        reflection = bool(adaptive and state.get("completion_status") == "reflect")
         selected = [
             self.tool_map[name]
             for name in state.get("selected_tool_names", [])
@@ -239,7 +284,14 @@ class DynamicToolAgent:
             selected = [tool for tool in selected if tool.name not in INDEX_TOOLS]
         active_tools = [write_todos] if review else [*selected, write_todos]
 
-        if self.enable_retrieval and not review:
+        review_tool = plan_followup if self.execution_mode == "C" else reflect_goal
+        if adaptive and not review:
+            active_tools.extend([review_tool, recall_evidence])
+            if self.execution_mode == "D":
+                active_tools.append(annotate_evidence)
+        if reflection:
+            active_tools = [review_tool]
+        if self.enable_retrieval and not review and not reflection:
             active_tools.extend([tool_search, load_tools])
 
         print(
@@ -268,24 +320,26 @@ class DynamicToolAgent:
 
         # 每轮根据当前State重新绑定工具。
         model = self.llm.bind_tools(
-            active_tools, **({"tool_choice": write_todos.name} if review else {})
+            active_tools, **({"tool_choice": review_tool.name} if reflection else {"tool_choice": write_todos.name} if review else {})
         )
 
         prompt = SYSTEM_PROMPT + (
-            "\nFor tasks requiring evidence gathering across multiple steps, call write_todos first. "
+            "\nFor tasks requiring evidence gathering across multiple steps, use write_todos when a plan will help track the deliverables. "
             "Skip planning for simple requests. Update progress immediately after observing results. "
             "Reuse completed work, cover every requested deliverable, and revise scope only with justification. "
-            "开放式视觉分析先用 load_tools 加载 extract_frames 和 visual_question_answer，"
-            "对整段视频，第一次抽帧显式传 sampling_mode='uniform', max_frames=8，并省略 start_seconds 和 end_seconds。"
-            "默认 interval 模式只会取片头数秒。确认中后段人物、剧情发展及结局；不能从片头认定全部主要角色。"
-            "初次均匀采样的 max_frames 应与一次视觉问答的容量匹配（最多 8 张），先观察，再对证据不足的区间补采。"
-            "search_video 只接受工具已返回且匹配当前视频的 index_id。"
-            "已有截图可直接引用，逐项配对观察、实际时间戳和原始 image_path。"
-            "Todo 按用户交付项填写。索引是按特定目标检索的可选工具。剧情与关系分析可按已核验的时间顺序组织；证据有缺口时定点补采。每个角色或阶段引用实际时间戳和可点击的完整截图路径。"
+            "根据用户目标、已有观察和可用工具自行选择采样范围、证据来源和下一步动作。"
+            "引用工具实际返回的时间戳、截图路径及索引标识。"
             "核对报告草稿覆盖所有交付项后，用 write_todos 更新状态，再向用户提交全文。"
             "Complete items only with supporting evidence. If blocked, start the answer with [PARTIAL] and list remaining work."
         )
 
+        if adaptive:
+            prompt += ("\n围绕用户交付要求反思。识别跨帧身份冲突，单帧不能证明连续动作、因果、全片缺失或结局。"
+                       "先用证据ID引用观察。存在核心缺口时用 reflect_goal 登记问题及新增任务，通过 focus_gap 指明下一步想回答的问题，自选合适工具验证；"
+                       "不要重复同一观察。用 recall_evidence 恢复原始记录。新增证据返回后再次反思，说明修正了哪些结论。"
+                       "跨帧主张设置 scope=across_frames；更正主张时用 supersedes 标记旧主张。报告区分观察、推断、假设；核心要求须有依据，最终正文按主张引用证据编号如 [E17]。")
+        if self.execution_mode == "C":
+            prompt = prompt.replace("reflect_goal", "plan_followup")
         if index_unavailable:
             prompt += "\nIndex processing stopped before a usable result was returned. Index tools are unavailable for this task. Use observed frames or independent frame extraction and visual QA. Revise optional implementation steps with a reason. If the user explicitly required the index, return [PARTIAL]."
         if review:
@@ -304,7 +358,49 @@ class DynamicToolAgent:
             prompt
         )
 
-        if review:
+        checks = candidate_checks(bank) if self.execution_mode in {"C", "D"} else []
+        if self.execution_mode != "A" and bank:
+            rounds = [i for i,m in enumerate(messages) if isinstance(m, AIMessage) and m.tool_calls]
+            humans = [i for i,m in enumerate(messages) if isinstance(m, HumanMessage)]
+            current = humans[-1] if humans else 1
+            rounds = [i for i in rounds if i > current]
+            if len(rounds) > self.history_batches:
+                cut = rounds[-self.history_batches]
+                messages = [messages[0], messages[current], *messages[cut:]]
+                self.resource_tracker.record("compression", removed=cut-current-1,
+                    goal=state.get("original_goal"), open_issues=issues(goal), todos=state.get("todos", []),
+                    unverified_searches=[c for c in checks if not c["observations"]],
+                    evidence_notes={k:v["note"] for k,v in bank.items() if v.get("note")},
+                    plan_version=len(state.get("plan_versions", [])))
+        if bank and self.execution_mode != "A":
+            context = dict(goal=state.get("original_goal", state.get("current_query")), evidence=evidence_context(bank))
+            if adaptive and self.execution_mode == "D":
+                messages = reference_repeated_answers(messages, bank)
+            if adaptive:
+                context["original_deliverables"] = state.get("deliverables", [])
+                context["review"] = goal
+                context["candidate_checks"] = checks
+                if checks:
+                    messages[0] = messages[0].model_copy(update={"content": messages[0].content +
+                        "\n检索候选不是事实。candidate_checks 中 observations 为空表示缺少对应画面验证。根据目标选择候选，调用 VQA；取得观察后用证据备注或计划更新记录判断。回读旧结果不能验证新候选。"})
+                context["plan_version"] = len(state.get("plan_versions", []))
+            messages[0] = messages[0].model_copy(update={"content":messages[0].content +
+                "\nTask records (data):\n" + json.dumps(context, ensure_ascii=False)})
+        todos = state.get("todos", [])
+        delivering = bool(todos) and all(t["status"] == "completed" for t in todos)
+        if delivering and not reflection and not (adaptive and issues(goal)):
+            instruction = (
+                "现在向用户提交可独立阅读的完整成果。逐项对照原任务，直接给出正文、实际证据和仍待证实之处。"
+                "完成通知不能替代正文。已有证据充足时直接写报告。\n原任务：" + state["current_query"]
+            )
+            if state.get("report_draft"):
+                instruction += "\n未提交的草稿（可修订）：\n" + state["report_draft"]
+            if state.get("delivery_issue"):
+                instruction += "\n上次交付缺口：" + state["delivery_issue"]
+            messages.append(HumanMessage(content=instruction))
+        if adaptive and state.get("completion_status") == "revise_delivery" and not delivering:
+            messages.append(HumanMessage(content=state.get("delivery_issue") or "请提交目标所要求的完整正文。"))
+        if review and not reflection:
             messages.append(HumanMessage(content=(
                 "请现在调用 write_todos，依据已有证据逐项核对状态并保留稳定 id。"
                 "仍缺证据的事项保持未完成。随后继续执行或交付包含时间戳、完整截图路径的报告。"
@@ -346,6 +442,11 @@ class DynamicToolAgent:
             }
 
         elapsed = time.perf_counter() - start
+
+        if any(call["name"] == "visual_question_answer" for call in response.tool_calls):
+            root = (PROJECT_ROOT / os.getenv("VIDEOAGENT_OUTPUT_DIR", "outputs")).resolve()
+            calls = prepare_calls(response.tool_calls, verified_inputs(state["messages"]), root)
+            response = response.model_copy(update={"tool_calls": calls})
 
         usage = response.usage_metadata or {}
 
@@ -426,14 +527,40 @@ class DynamicToolAgent:
                 if str(response.content).startswith("[PARTIAL]") or state.get("completion_status") == "continue_plan":
                     final = self.partial_result(state, reason)
                 else:
-                    final = {"messages": [response], "completion_status": "continue_plan"}
+                    final = {"messages": [response], "completion_status": "continue_plan",
+                             "report_draft": str(response.content)}
             elif isinstance(response.content, str) and response.content.startswith("[PARTIAL]"):
                 final["completion_status"] = "partial"
             else:
                 final["completion_status"] = "completed"
                 answer = self.resolve_frame_references(response.content, state["messages"])
-                if answer != response.content:
+                issue = self.missing_delivery(state, answer) if delivering else ""
+                if issue and state.get("delivery_issue"):
+                    final = self.partial_result(state, issue)
+                elif issue:
+                    final.update(completion_status="revise_delivery", delivery_issue=issue)
+                elif answer != response.content:
                     final["messages"] = [response.model_copy(update={"content": answer})]
+        proposed_final = final.get("completion_status") in {"completed","continue_plan","partial","revise_delivery"}
+        if adaptive and not response.tool_calls and proposed_final:
+            stale = goal.get("evidence_count", -1) < len(bank)
+            unresolved = self.execution_mode == "D" and issues(goal)
+            cited = set(re.findall(r"\bE[0-9]+\b", str(response.content)))
+            missing_citations = self.execution_mode == "D" and not unresolved and any(
+                not cited.intersection(r["evidence"]) for r in goal.get("requirements", []))
+            if missing_citations and not stale and not str(response.content).startswith("[PARTIAL]"):
+                issue = "逐项交付用户要求，并在正文引用各项要求实际关联的证据编号 [E...]"
+                if state.get("delivery_issue") == issue:
+                    final = self.partial_result(state, issue)
+                else:
+                    final.update(messages=[response], completion_status="revise_delivery", delivery_issue=issue)
+            if stale or unresolved:
+                if state.get("replans", 0) >= self.max_replans and not stale:
+                    final = self.partial_result(state, "重规划预算已耗尽")
+                else:
+                    final = {"messages":[response], "completion_status":"reflect","report_draft":str(response.content)}
+        if consumed + usage.get("input_tokens",0) + usage.get("output_tokens",0) >= self.max_tokens:
+            final = self.partial_result(state, "Token预算已达到")
         return {
             **final,
 
@@ -473,15 +600,15 @@ class DynamicToolAgent:
         normal_calls = []
 
         todos = state.get("todos", [])
-        prior_tools = set()
-        if not todos:
-            for message in reversed(state["messages"]):
-                if isinstance(message, HumanMessage):
-                    break
-                if isinstance(message, ToolMessage) and message.name in self.tool_map and message.status == "success":
-                    result = parse_tool_result(message.content)
-                    if result and "error" not in result and result.get("status") != "error":
-                        prior_tools.add(message.name)
+        call_focus = {}
+        approved_sources = {}
+        bank = dict(state.get("evidence_bank", {}))
+        goal = state.get("goal_review", {})
+        deliverables = list(state.get("deliverables", []))
+        versions = list(state.get("plan_versions", []))
+        replans = state.get("replans", 0)
+        expert_tokens = state.get("expert_tokens", 0)
+        progress = False
         admitted = 0
         stopped = None
         for call in calls:
@@ -497,12 +624,68 @@ class DynamicToolAgent:
                 results.append(ToolMessage(content=stopped, tool_call_id=call["id"], name=name, status="error"))
                 continue
             admitted += 1
-            if name == write_todos.name:
+            local_review = plan_followup.name if self.execution_mode == "C" else reflect_goal.name
+            if name == annotate_evidence.name and self.execution_mode == "D":
+                event_kind = "annotation"
+                try:
+                    first_note = save_note(bank, call["args"])
+                    progress = progress or first_note
+                    value, status = "Evidence note saved. Goal status unchanged.", "success"
+                except ValueError as exc:
+                    value, status = str(exc), "error"
+                results.append(ToolMessage(name=name, tool_call_id=call["id"], content=value, status=status))
+            elif name in {local_review, recall_evidence.name} and self.execution_mode in {"C","D"}:
+                event_kind = "reflection" if name == local_review else "recall"
+                try:
+                    if name == recall_evidence.name:
+                        value = read_original(bank, call["args"].get("evidence_id"), state["messages"])
+                    else:
+                        validator = validate_followup if self.execution_mode == "C" else validate_review
+                        updated = validator(call["args"], goal, bank)
+                        if self.execution_mode == "D" and deliverables:
+                            required = {r["content"] for r in updated["requirements"]}
+                            if set(deliverables) - required:
+                                raise ValueError("Review every original deliverable, preserving its exact content")
+                        action = updated["next_action"]
+                        if action and action != goal.get("next_action"):
+                            if replans >= self.max_replans:
+                                stopped = "重规划预算已耗尽"
+                                raise ValueError(stopped)
+                            replans += 1
+                            todos = [*todos, {"id":"revision-"+uuid4().hex[:8],"content":action,"status":"pending"}]
+                            versions.append(dict(version=len(versions)+1, reason=updated["reason"], todos=todos))
+                        progress = progress or updated != goal
+                        goal = updated
+                        self.resource_tracker.record("goal_review", review=goal, replans=replans)
+                        value = "Review recorded. Execute the evidence-driven next action." if action else "Review recorded."
+                    status = "success"
+                except ValueError as exc:
+                    value, status = str(exc), "error"
+                results.append(ToolMessage(name=name, tool_call_id=call["id"], content=value, status=status))
+            elif name == write_todos.name:
                 event_kind = "planning"
                 try:
                     updated = update_plan(todos, call["args"])
+                    requested = call["args"].get("requirements")
+                    if requested:
+                        if len(set(requested)) != len(requested) or (deliverables and requested != deliverables):
+                            raise ValueError("Keep the original distinct requirements across revisions")
+                        if not deliverables and self.execution_mode == "D":
+                            deliverables = requested
+                    scope = {t["id"]: t["content"] for t in todos}
+                    revised_scope = {t["id"]: t["content"] for t in updated}
+                    if goal and todos and scope != revised_scope:
+                        if not call["args"].get("reason"):
+                            raise ValueError("Explain this evidence-driven plan revision")
+                        if replans >= self.max_replans:
+                            stopped = "重规划预算已耗尽"
+                            raise ValueError(stopped)
+                        replans += 1
                     self.resource_tracker.record("todo_update", previous=todos, todos=updated,
                                                  reason=call["args"].get("reason"))
+                    if updated != todos:
+                        progress = True
+                        versions.append(dict(version=len(versions)+1,reason=call["args"].get("reason") or "Todo progress",todos=updated))
                     todos = updated
                     msg, status = json.dumps(todos, ensure_ascii=False), "success"
                 except ValueError as exc:
@@ -574,17 +757,30 @@ class DynamicToolAgent:
                     status="success" if success else "error",
                 ))
 
+            elif name in allowed_names and name in {"visual_question_answer","extract_frame_at_timestamp","extract_frames"} and (
+                matches := [k for k,v in bank.items() if v["signature"] == json.dumps([name,call["args"]],sort_keys=True,ensure_ascii=False)]
+            ):
+                event_kind = "cached"
+                results.append(ToolMessage(name=name,tool_call_id=call["id"],
+                    content=read_original(bank,matches[0],state["messages"])))
             elif state.get("index_unavailable") and name in INDEX_TOOLS:
                 event_kind = "not_loaded"
                 results.append(ToolMessage(name=name, tool_call_id=call["id"], status="error",
                                            content="Index outcome unknown. Use direct video evidence; index tools are disabled for this task."))
-            elif name in allowed_names and not todos and len(prior_tools) >= 2 and name not in prior_tools:
-                event_kind = "planning_required"
-                results.append(ToolMessage(
-                    name=name, tool_call_id=call["id"], status="error",
-                    content="This task now spans multiple capabilities. Call write_todos with progress so far, then continue. This call was not executed.",
-                ))
             elif name in allowed_names:
+                if name == "visual_question_answer" and isinstance(call["args"].get("image_paths"), list):
+                    root = (PROJECT_ROOT / os.getenv("VIDEOAGENT_OUTPUT_DIR", "outputs")).resolve()
+                    try:
+                        paths = await approved_paths(call["args"]["image_paths"], verified_inputs(state["messages"]),
+                                                     root, self.remaining_seconds(state))
+                    except (ValueError, PermissionError) as exc:
+                        results.append(ToolMessage(name=name, tool_call_id=call["id"], status="error", content=str(exc)))
+                        if isinstance(exc, PermissionError):
+                            stopped = str(exc)
+                        continue
+                    approved_sources[call["id"]] = dict(zip(paths, call["args"]["image_paths"]))
+                    call = {**call, "args": {**call["args"], "image_paths": paths}}
+                call_focus[call["id"]] = goal.get("focus_gap")
                 normal_calls.append(call)
                 event_kind = "business"
 
@@ -712,8 +908,12 @@ class DynamicToolAgent:
                     # executable references to a previous connection.
                     output = []
                     fatal = False
+                    spent = state.get("input_tokens",0) + state.get("output_tokens",0) + expert_tokens
                     for call in normal_calls:
-                        if fatal:
+                        if spent >= self.max_tokens:
+                            stopped = "Token预算已耗尽"
+                            message = failed_message(call, "token_budget", stopped, executed=False)
+                        elif fatal:
                             message = failed_message(
                                 call, "mcp_batch_skipped", "Skipped after infrastructure failure.",
                                 fatal=True, executed=False,
@@ -722,6 +922,7 @@ class DynamicToolAgent:
                             message = await asyncio.wait_for(self.mcp_manager.invoke(call), self.remaining_seconds(state))
                         output.append(message)
                         parsed = parse_tool_result(message.content) or {}
+                        spent += ResourceTracker.normalize_usage(parsed.get("usage") or {}).get("total_tokens") or 0
                         fatal = fatal or parsed.get("infrastructure_failure") is True
 
             except TimeoutError:
@@ -941,13 +1142,25 @@ class DynamicToolAgent:
 
             # 通用的专家模型 Usage 提取。
             # 不依赖具体业务工具的名称。
-            usage = parsed.get("usage")
+            if kind == "business" and status in {"success", "partial"}:
+                arguments = next(c["args"] for c in calls if c["id"] == call_id)
+                before = len(bank)
+                collect_evidence(bank, message, arguments, call_focus.get(call_id))
+                if call_id in approved_sources:
+                    for n in range(before + 1, len(bank) + 1):
+                        row = bank[f"E{n}"]
+                        for staged, original in approved_sources[call_id].items():
+                            if staged != original and row.get("path") and (PROJECT_ROOT / row["path"]) == (PROJECT_ROOT / staged):
+                                row["source_path"] = original
+                progress = progress or len(bank) > before
+            usage = parsed.get("usage") if kind == "business" else None
 
             if (
                 isinstance(usage, dict)
                 and parsed.get("model")
             ):
 
+                expert_tokens += ResourceTracker.normalize_usage(usage).get("total_tokens") or 0
                 self.resource_tracker.record(
                     "expert",
 
@@ -1016,6 +1229,8 @@ class DynamicToolAgent:
 
         return {
             "messages": results,
+            "deliverables":deliverables, "evidence_bank":bank, "goal_review":goal, "replans":replans, "plan_versions":versions,
+            "expert_tokens":expert_tokens, "stalled_steps":0 if progress or names != state.get("selected_tool_names",[]) else state.get("stalled_steps",0)+1,
             "todos": todos,
             "completion_status": stopped or "running",
             "selected_tool_names": names,
@@ -1031,19 +1246,41 @@ class DynamicToolAgent:
         done = [t["content"] for t in todos if t["status"] == "completed"]
         pending = [t["content"] for t in todos if t["status"] != "completed"]
         evidence = []
+        bank = state.get("evidence_bank", {})
+        paths = {row["path"] for row in bank.values() if row.get("path")}
+        if paths:
+            evidence.append(f"已取得 {len(paths)} 个不同截图路径。")
+        for key, row in bank.items():
+            if row.get("observation"):
+                time_label = f"{row['seconds']} s " if row.get("seconds") is not None else ""
+                evidence.append(f"[{key}] {time_label}{row.get('path') or ''} — {row['observation']}")
+            if row.get("note"):
+                note = row["note"]
+                evidence.append(f"[{key}] Agent 判断：{note['assessment']}")
+                if note["open_question"]:
+                    pending.append(f"[{key}] {note['open_question']}")
+        observations = list(evidence)
+        evidence = []
         for message in reversed(state["messages"]):
             if isinstance(message, HumanMessage):
                 break
             if isinstance(message, ToolMessage) and message.name not in {
-                write_todos.name, load_tools.name, tool_search.name
+                write_todos.name, load_tools.name, tool_search.name, annotate_evidence.name,
+                recall_evidence.name, reflect_goal.name, plan_followup.name,
             } and message.status != "error":
+                if bank and message.name in {"extract_frames", "extract_frame_at_timestamp", "visual_question_answer"}:
+                    continue
                 parsed = parse_tool_result(message.content)
                 if parsed and ("error" in parsed or parsed.get("status") == "error"):
                     continue
                 content = json.dumps(parsed, ensure_ascii=False) if parsed else str(message.content)
                 evidence.append(f"{message.name}: {content[:1600]}")
-        answer = "\n".join(["任务部分完成：" + reason, "已完成：" + ("、".join(done) or "无已确认事项"),
-                            *reversed(evidence), "待完成：" + ("、".join(pending) or state.get("current_query", ""))])
+        if state.get("goal_review"):
+            pending += issues(state["goal_review"])
+        elif state.get("deliverables"):
+            pending += state["deliverables"]
+        answer = "\n".join(["任务部分完成：" + reason, "已完成：" + ("、".join(done) or "暂无标记为完成的计划项"),
+                            *reversed(evidence), *observations, "待完成：" + ("、".join(pending) or state.get("current_query", ""))])
         return {"messages": [AIMessage(content=answer)], "completion_status": "partial"}
 
     async def get_state(self):
@@ -1103,7 +1340,7 @@ class DynamicToolAgent:
 
         builder.add_conditional_edges(
             "agent",
-            lambda state: "agent" if state.get("completion_status") == "continue_plan" else tools_condition(state),
+            lambda state: "agent" if state.get("completion_status") in {"continue_plan", "revise_delivery", "reflect"} else tools_condition(state),
             {
                 "agent": "agent",
                 "tools": "tools",
@@ -1126,6 +1363,32 @@ class DynamicToolAgent:
         )
 
     
+    def initial_state(self, user_input, run_id):
+        return {
+            "messages": [
+                HumanMessage(
+                    content=user_input, id=run_id
+                )
+            ],
+
+            **(
+                {}
+                if self.enable_retrieval
+                else {
+                    "selected_tool_names": (
+                        list(self.tool_map)
+                    )
+                }
+            ),
+
+            "original_goal":user_input, "deliverables":[], "goal_review":{}, "evidence_bank":{}, "plan_versions":[],
+            "replans":0, "stalled_steps":0, "expert_tokens":0,
+            "todos": [], "report_draft": "", "delivery_issue": "", "index_unavailable": False, "deadline": time.time() + self.max_seconds,
+            "completion_status": "running",
+            "llm_calls": 0, "tool_calls": 0, "input_tokens": 0, "output_tokens": 0,
+            "current_query": user_input
+        }
+
     async def run(
         self,
         user_input: str, *, run_id=None, recovering=False
@@ -1176,28 +1439,7 @@ class DynamicToolAgent:
 
         try:
 
-            inputs = {
-                "messages": [
-                    HumanMessage(
-                        content=user_input, id=run_id
-                    )
-                ],
-
-                **(
-                    {}
-                    if self.enable_retrieval
-                    else {
-                        "selected_tool_names": (
-                            list(self.tool_map)
-                        )
-                    }
-                ),
-
-                "todos": [], "index_unavailable": False, "deadline": time.time() + self.max_seconds,
-                "completion_status": "running",
-                "llm_calls": 0, "tool_calls": 0, "input_tokens": 0, "output_tokens": 0,
-                "current_query": user_input
-            }
+            inputs = self.initial_state(user_input, run_id)
             result = None
             if recovering:
                 snapshot = await self.graph.aget_state(config)

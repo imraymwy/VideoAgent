@@ -5,11 +5,11 @@ from pathlib import Path
 from models.vlm import VLMClient
 from tools.path_utils import (
     PROJECT_ROOT,
-    OUTPUT_ROOT
+    OUTPUT_ROOT, VQA_BATCH_SIZE
 )
 
 
-MAX_IMAGES = 8
+MAX_IMAGES = VQA_BATCH_SIZE
 
 MAX_IMAGE_SIZE = 5 * 1024 * 1024
 
