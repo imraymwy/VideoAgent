@@ -30,7 +30,11 @@ def extract_frames(
     max_frames: int = 8,
     start_seconds: float = 0.0,
     end_seconds: float | None = None,
-    sampling_mode: str = "interval"
+    sampling_mode: str = "interval",
+    exclude_frame_indices: list[int] | None = None,
+    sampling_fps: float | None = None,
+    center_seconds: float | None = None,
+    radius_seconds: float = 1.0
 ) -> dict:
     """
     Batch extract multiple video frames at regular temporal intervals.
@@ -45,7 +49,9 @@ def extract_frames(
         end_seconds: Exclusive end time; None means video end.
         sampling_mode: "uniform" spreads max_frames across the requested range;
             "interval" samples at interval_seconds and stops at max_frames.
-            Use uniform for coarse whole-video exploration.
+            change_aware selects visual transitions. local_dense samples a range
+            or center_seconds ± radius_seconds, with optional sampling_fps.
+        exclude_frame_indices: Skip previously analyzed source frames.
         max_frames: Maximum number of frames to extract.
 
     Returns image paths, frame indices and actual timestamps.
@@ -60,6 +66,10 @@ def extract_frames(
     from tools.video_tools import extract_frames as _extract_frames
 
     return _extract_frames(
+        exclude_frame_indices=exclude_frame_indices,
+        sampling_fps=sampling_fps,
+        center_seconds=center_seconds,
+        radius_seconds=radius_seconds,
         video_path=video_path,
         interval_seconds=interval_seconds,
         max_frames=max_frames,
@@ -328,7 +338,7 @@ async def build_video_index(
     max_frames: int = 100,
     start_seconds: float = 0.0,
     end_seconds: float | None = None,
-    sampling_mode: str = "interval"
+    sampling_mode: str = "budget_full"
 ) -> dict:
     """
     Build a reusable CLIP and FAISS multimodal video index for natural-language frame retrieval.
@@ -341,7 +351,7 @@ async def build_video_index(
         interval_seconds: Temporal sampling interval.
         start_seconds: Inclusive start time in seconds.
         end_seconds: Exclusive end time; None means video end.
-        sampling_mode: "uniform" spreads max_frames across the requested range;
+        sampling_mode: "budget_full" respects frequency and budget across the full range. "uniform" spreads max_frames across the requested range;
             "interval" samples at interval_seconds and stops at max_frames.
             Use uniform for coarse whole-video exploration.
         max_frames: Maximum number of indexed frames.
@@ -353,7 +363,7 @@ async def build_video_index(
     semantic queries without rebuilding.
 
     Limitations:
-    - Indexes at most 100 sampled frames per request.
+    - Indexes at most 600 sampled frames per request.
     - Does not index every frame unless sampling covers them.
     - Does not itself confirm the presence of a specific concept.
     - Events between sampled frames may be missed.
@@ -375,10 +385,13 @@ async def build_video_index(
 @mcp.tool()
 async def search_video(
     index_id: str,
-    query: str,
+    query: str = "",
     top_k: int = 5,
     start_seconds: float | None = None,
-    end_seconds: float | None = None
+    end_seconds: float | None = None,
+    queries: list[str] | None = None,
+    diversity: float = 0.0,
+    exclude_frame_indices: list[int] | None = None
 ) -> dict:
     """
     Retrieve semantically relevant video frames using natural-language queries; returns ranked candidates rather than verified detections.
@@ -392,6 +405,9 @@ async def search_video(
     Args:
         index_id: Identifier of an existing video index.
         query: Concise English visual description.
+        queries: Alternative descriptions pooled by best cosine similarity.
+        diversity: MMR redundancy penalty weight between 0 and 1.
+        exclude_frame_indices: Skip previously analyzed source frames.
         top_k: Number of ranked candidate frames to retrieve.
         start_seconds: Optional inclusive lower time bound.
         end_seconds: Optional exclusive upper time bound.
@@ -424,6 +440,9 @@ async def search_video(
 
     return await run_index_tool(
         "search_video",
+        queries=queries,
+        diversity=diversity,
+        exclude_frame_indices=exclude_frame_indices,
         index_id=index_id,
         query=query,
         top_k=top_k,

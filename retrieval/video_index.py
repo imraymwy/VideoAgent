@@ -1,6 +1,9 @@
 
 import json
+import hashlib
 import math
+import os
+from importlib.metadata import version
 from uuid import uuid4
 
 import faiss
@@ -26,7 +29,7 @@ def build_video_index(
     max_frames: int = 100,
     start_seconds: float = 0.0,
     end_seconds: float | None = None,
-    sampling_mode: str = "interval"
+    sampling_mode: str = "budget_full"
 ) -> dict:
 
     if not math.isfinite(interval_seconds):
@@ -35,11 +38,32 @@ def build_video_index(
     if interval_seconds <= 0:
         raise ValueError("采样间隔必须大于0")
 
-    if not 1 <= max_frames <= 100:
-        raise ValueError("单次最多索引100帧")
+    if type(max_frames) is not int or not 1 <= max_frames <= 600:
+        raise ValueError("单次最多索引600帧")
 
     source = resolve_video_path(video_path)
     source_before = source.stat()
+
+    from dotenv import load_dotenv
+    load_dotenv(override=False)
+    model = (PROJECT_ROOT / os.getenv("CLIP_MODEL", "weights/clip")).resolve()
+    artifacts = sorted(p for p in model.iterdir() if p.suffix in
+                       {".json", ".txt", ".bin", ".safetensors"})
+    signature = dict(schema=1, source=str(source), size=source_before.st_size,
+                     mtime_ns=source_before.st_mtime_ns, mode=sampling_mode,
+                     interval=interval_seconds, budget=max_frames, start=start_seconds,
+                     end=end_seconds, model=str(model), transformers=version("transformers"),
+                     artifacts=[[p.name, p.stat().st_size, p.stat().st_mtime_ns] for p in artifacts])
+    for manifest in INDEX_ROOT.glob("*/metadata.json"):
+        try:
+            cached = json.loads(manifest.read_text())
+        except (OSError, ValueError):
+            continue
+        if (cached.get("cache_signature") == signature and cached.get("sampling_complete")
+                and (manifest.parent / "vectors.faiss").is_file()
+                and all((PROJECT_ROOT / f["image_path"]).is_file() for f in cached["frames"])):
+            return {**{k: v for k, v in cached.items() if k not in
+                       {"frames", "cache_signature"}}, "cache_hit": True}
 
     # 1. 复用已有的视频抽帧工具
     result = extract_frames(
@@ -48,10 +72,16 @@ def build_video_index(
         max_frames=max_frames,
         start_seconds=start_seconds,
         end_seconds=end_seconds,
-        sampling_mode=sampling_mode
+        sampling_mode=sampling_mode,
+        _index_frame_dir=OUTPUT_ROOT / "frames" / (
+            "index_" + hashlib.sha256(json.dumps(signature, sort_keys=True).encode()).hexdigest()
+        )
     )
 
     frames = result["frames"]
+
+    if sampling_mode == "budget_full" and not result["sampling_complete"]:
+        raise RuntimeError(f"Incomplete full-range index: failed frames {result['failed_frame_indices']}")
 
     if not frames:
         raise RuntimeError("未提取到有效视频帧")
@@ -66,16 +96,13 @@ def build_video_index(
 
     encoder = get_clip_encoder()
 
-    embeddings = encoder.encode_images(
-        image_paths
-    )
-
-    # 3. 创建FAISS索引
-    dimension = embeddings.shape[1]
-
-    index = faiss.IndexFlatIP(dimension)
-
-    index.add(embeddings)
+    index = None
+    for start in range(0, len(image_paths), 8):
+        embeddings = encoder.encode_images(image_paths[start:start + 8])
+        if index is None:
+            index = faiss.IndexFlatIP(embeddings.shape[1])
+        index.add(embeddings)
+    dimension = index.d
 
     source_after = source.stat()
     if (source_before.st_size, source_before.st_mtime_ns) != (source_after.st_size, source_after.st_mtime_ns):
@@ -106,6 +133,7 @@ def build_video_index(
         **sampling,
         "index_id": index_id,
         "video_path": result["video_path"],
+        "cache_signature": signature,
         "source_size": source_stat.st_size,
         "source_mtime_ns": source_stat.st_mtime_ns,
         "interval_seconds": interval_seconds,
@@ -114,7 +142,7 @@ def build_video_index(
         "frames": frames
     }
 
-    with (index_dir / "metadata.json").open(
+    with (index_dir / "metadata.tmp").open(
         "w", encoding="utf-8"
     ) as f:
 
@@ -125,7 +153,10 @@ def build_video_index(
             indent=2
         )
 
+    (index_dir / "metadata.tmp").replace(index_dir / "metadata.json")
+
     return {
+        "cache_hit": False,
         **sampling,
         "index_id": index_id,
         "video_path": result["video_path"],
@@ -139,13 +170,19 @@ def build_video_index(
 
 def search_video(
     index_id: str,
-    query: str,
+    query: str = "",
     top_k: int = 5,
     start_seconds: float | None = None,
-    end_seconds: float | None = None
+    end_seconds: float | None = None,
+    queries: list[str] | None = None,
+    diversity: float = 0.0,
+    exclude_frame_indices: list[int] | None = None
 ) -> dict:
 
-    if not query.strip():
+    texts = list(dict.fromkeys(t.strip() for t in [query, *(queries or [])] if t.strip()))
+    if not 0 <= diversity <= 1:
+        raise ValueError("diversity must lie in [0,1]")
+    if not texts:
         raise ValueError("查询不能为空")
 
     if not 1 <= top_k <= 8:
@@ -215,15 +252,15 @@ def search_video(
     encoder = get_clip_encoder()
 
     query_embedding = encoder.encode_text(
-        [query]
+        texts
     )
 
     if query_embedding.shape[1] != index.d:
         raise RuntimeError("Embedding维度不一致")
 
-    # Indexes are capped at 100 frames. Rank all before filtering by time.
+    # Rank the complete candidate set before applying time bounds.
     # Filtering only global top_k would miss valid local matches.
-    k = index.ntotal if start_seconds is not None or end_seconds is not None else min(top_k, index.ntotal)
+    k = index.ntotal
 
     scores, indices = index.search(
         query_embedding,
@@ -232,10 +269,11 @@ def search_video(
 
     results = []
 
-    for rank, (score, frame_id) in enumerate(
-        zip(scores[0], indices[0]),
-        start=1
-    ):
+    hits = sorted(((float(score), int(idx), text) for text, row, ids in zip(texts, scores, indices)
+                   for score, idx in zip(row, ids)), key=lambda hit: -hit[0])
+    excluded = set(exclude_frame_indices or [])
+    candidates = {}
+    for score, frame_id, text in hits:
 
         if frame_id < 0:
             continue
@@ -248,20 +286,26 @@ def search_video(
             continue
         if end_seconds is not None and timestamp >= end_seconds:
             continue
-        if len(results) >= top_k:
-            break
-        results.append({
-            "rank": len(results) + 1,
-            "similarity": round(float(score), 4),
-            "frame_index": item["frame_index"],
-            "timestamp_seconds": item["timestamp_seconds"],
-            "image_path": item["image_path"]
-        })
+        if item["frame_index"] not in excluded:
+            candidates[frame_id] = dict(item, similarity=score, matched_query=text)
+            excluded.add(item["frame_index"])
+
+    redundancy = {}
+    while candidates and len(results) < top_k:
+        selected = max(candidates, key=lambda i: (1 - diversity) * candidates[i]["similarity"]
+                       - diversity * redundancy.get(i, 0.0))
+        results.append(dict(candidates.pop(selected), rank=len(results) + 1))
+        if diversity:
+            vector = index.reconstruct(selected)
+            for i in candidates:
+                redundancy[i] = max(redundancy.get(i, -1.0), float(vector @ index.reconstruct(i)))
 
     return {
         "index_id": index_id,
         "video_path": metadata["video_path"],
         "query": query,
+        "queries": texts,
+        "diversity": diversity,
         "search_start_seconds": start_seconds,
         "search_end_seconds": end_seconds,
         "index_sampling_mode": metadata.get("sampling_mode", "legacy_interval"),

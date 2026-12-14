@@ -1,0 +1,14 @@
+{
+  "video": "big_buck_bunny.mp4",
+  "source": "user_supplied_human_annotations",
+  "targets": [
+    {"id":"Q01","query":"A large rabbit near a flower with a butterfly, and an apple hitting the butterfly","start_seconds":79,"end_seconds":89},
+    {"id":"Q02","query":"Small animals behind a large rabbit trying to catch a butterfly","start_seconds":132,"end_seconds":150},
+    {"id":"Q03","query":"Three small animals hiding behind a rock while a large rabbit shoots arrows","start_seconds":290,"end_seconds":303},
+    {"id":"Q04","query":"A chinchilla eating a hazelnut and avoiding a trap","start_seconds":343,"end_seconds":360},
+    {"id":"Q05","query":"A flying squirrel gliding from one tree branch to another","start_seconds":396,"end_seconds":415},
+    {"id":"Q06","query":"A flying squirrel near a wooden spiked fence climbing onto a tree branch","start_seconds":449,"end_seconds":456},
+    {"id":"Q07","query":"Rolling movie credits with a squirrel","start_seconds":502,"end_seconds":507},
+    {"id":"Q08","query":"White movie credits on a black background","start_seconds":555,"end_seconds":560}
+  ]
+}

@@ -162,10 +162,15 @@ def resolve_frame_range(fps, total_frames, start_seconds=0.0, end_seconds=None):
 
 
 def plan_frame_indices(first, stop, fps, interval_seconds, max_frames, sampling_mode):
-    if type(max_frames) is not int or not 1 <= max_frames <= 100:
-        raise ValueError("max_frames must be an integer from 1 to 100")
+    if type(max_frames) is not int or not 1 <= max_frames <= 600:
+        raise ValueError("max_frames must be an integer from 1 to 600")
     if not math.isfinite(interval_seconds) or interval_seconds <= 0:
         raise ValueError("interval_seconds must be positive and finite")
+    if sampling_mode == "budget_full":
+        # Include both endpoints when the budget allows, even for a short clip.
+        target = 1 + math.ceil((stop - first - 1) / (fps * interval_seconds))
+        max_frames = min(target, max_frames)
+        sampling_mode = "uniform"
     if sampling_mode == "uniform":
         n = min(stop - first, max_frames)
         if n == 1:
@@ -179,46 +184,126 @@ def plan_frame_indices(first, stop, fps, interval_seconds, max_frames, sampling_
     return list(candidates[:max_frames]), len(candidates) > max_frames
 
 
+class FrameSampler:
+    """Shared offline sampling interface. MCP retains its isolated index worker."""
+
+    @staticmethod
+    def semantic(index_id, **options):
+        from retrieval.video_index import search_video
+        return search_video(index_id, **options)
+
+    @staticmethod
+    def extract(video_path, **options):
+        return extract_frames(video_path, **options)
+
+    @staticmethod
+    def select(cap, first, stop, fps, interval, budget, mode, excluded, sampling_fps):
+        if mode == "budget_full" and not excluded and sampling_fps is None:
+            return plan_frame_indices(first, stop, fps, interval, budget, mode)
+        if mode not in {"uniform", "interval", "local_dense", "change_aware"}:
+            raise ValueError("Unknown sampling mode")
+        if sampling_fps is not None and (mode != "local_dense" or
+                not math.isfinite(sampling_fps) or sampling_fps <= 0):
+            raise ValueError("sampling_fps requires local_dense and a positive rate")
+        plan_frame_indices(first, stop, fps, interval, budget, "uniform")
+        step = max(1, round(fps * interval)) if mode == "interval" else 1
+        if sampling_fps is not None:
+            step = max(1, round(fps / sampling_fps))
+        ids = range(first, stop, step)
+        if excluded:
+            ids = [i for i in ids if i not in excluded]
+        if mode == "interval":
+            return list(ids[:budget]), len(ids) > budget
+        if not ids:
+            return [], False
+        count = min(100, budget * 4) if mode == "change_aware" else budget
+        offsets, _ = plan_frame_indices(0, len(ids), fps, interval, count, "uniform")
+        probes = [ids[i] for i in offsets]
+        if mode != "change_aware":
+            return probes, sampling_fps is not None and len(ids) > budget
+        previous = None
+        changes = []
+        for i in probes:
+            if not cap.set(cv2.CAP_PROP_POS_FRAMES, i):
+                continue
+            ok, frame = cap.read()
+            if ok:
+                thumb = cv2.resize(frame, (48, 32), interpolation=cv2.INTER_AREA)
+                score = cv2.absdiff(previous, thumb).mean() if previous is not None else 0.
+                changes.append((float(score), i))
+                previous = thumb
+        if not changes:
+            raise RuntimeError("No change probes could be decoded")
+        changes.sort(key=lambda pair: -pair[0])
+        return sorted(i for _, i in changes[:budget]), False
+
+
 def extract_frames(
     video_path: str,
     interval_seconds: float = 1.0,
     max_frames: int = 20,
     start_seconds: float = 0.0,
     end_seconds: float | None = None,
-    sampling_mode: str = "interval"
+    sampling_mode: str = "interval",
+    exclude_frame_indices: list[int] | None = None,
+    sampling_fps: float | None = None,
+    center_seconds: float | None = None,
+    radius_seconds: float = 1.0,
+    *,
+    _index_frame_dir=None
 ) -> dict:
     path = resolve_video_path(video_path)
     cap = cv2.VideoCapture(str(path))
     frames = []
-    output_dir = OUTPUT_ROOT / "frames" / f"{path.stem}_{uuid4().hex[:8]}"
+    output_dir = _index_frame_dir or OUTPUT_ROOT / "frames" / f"{path.stem}_{uuid4().hex[:8]}"
     try:
         if not cap.isOpened():
             raise RuntimeError("无法打开视频")
         fps = cap.get(cv2.CAP_PROP_FPS)
         total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        if center_seconds is not None:
+            if (sampling_mode != "local_dense" or not math.isfinite(center_seconds)
+                    or not 0 <= center_seconds < total_frames / fps
+                    or not math.isfinite(radius_seconds) or radius_seconds <= 0):
+                raise ValueError("Invalid dense sampling center or radius")
+            start_seconds = max(start_seconds, center_seconds - radius_seconds)
+            end_seconds = min(total_frames / fps if end_seconds is None else end_seconds,
+                              center_seconds + radius_seconds)
         first, stop, end = resolve_frame_range(fps, total_frames, start_seconds, end_seconds)
-        indices, truncated = plan_frame_indices(
-            first, stop, fps, interval_seconds, max_frames, sampling_mode
+        indices, truncated = FrameSampler.select(
+            cap, first, stop, fps, interval_seconds, max_frames, sampling_mode,
+            set(exclude_frame_indices or []), sampling_fps
         )
         output_dir.mkdir(parents=True, exist_ok=True)
         failed_indices = []
         for frame_index in indices:
-            if not cap.set(cv2.CAP_PROP_POS_FRAMES, frame_index):
-                failed_indices.append(frame_index)
+            image_path = output_dir / f"frame_{frame_index:06d}.jpg"
+            record = {"frame_index": frame_index, "timestamp_seconds": round(frame_index / fps, 3),
+                      "image_path": str(image_path.relative_to(PROJECT_ROOT))}
+            if _index_frame_dir is not None and image_path.is_file() and image_path.stat().st_size:
+                frames.append(record)
                 continue
-            success, frame = cap.read()
+            success = cap.set(cv2.CAP_PROP_POS_FRAMES, frame_index)
+            if success:
+                success, frame = cap.read()
+            if not success and sampling_mode == "budget_full" and frame_index == stop - 1:
+                # Some codecs reject a direct seek to the tail but decode it sequentially.
+                anchor = max(first, frame_index - 16)
+                success = cap.set(cv2.CAP_PROP_POS_FRAMES, anchor)
+                for _ in range(frame_index - anchor + 1):
+                    if not success:
+                        break
+                    success, frame = cap.read()
             if not success:
                 failed_indices.append(frame_index)
                 continue
-            image_path = output_dir / f"frame_{frame_index:06d}.jpg"
-            if not cv2.imwrite(str(image_path), frame):
+            write_path = (output_dir / f".{uuid4().hex}.jpg") if _index_frame_dir else image_path
+            if not cv2.imwrite(str(write_path), frame):
                 raise RuntimeError("图片保存失败")
-            frames.append({
-                "frame_index": frame_index,
-                "timestamp_seconds": round(frame_index / fps, 3),
-                "image_path": str(image_path.relative_to(PROJECT_ROOT))
-            })
-        if not frames:
+            if _index_frame_dir:
+                write_path.replace(image_path)
+            frames.append(record)
+        if indices and not frames:
             raise RuntimeError("No requested frames could be decoded")
         return {
             "video_path": str(path.relative_to(PROJECT_ROOT)),
@@ -232,8 +317,8 @@ def extract_frames(
             "truncated_by_limit": truncated,
             "sampling_complete": not failed_indices,
             "failed_frame_indices": failed_indices,
-            "first_timestamp": frames[0]["timestamp_seconds"],
-            "last_timestamp": frames[-1]["timestamp_seconds"],
+            "first_timestamp": frames[0]["timestamp_seconds"] if frames else None,
+            "last_timestamp": frames[-1]["timestamp_seconds"] if frames else None,
             "frames": frames
         }
     finally:

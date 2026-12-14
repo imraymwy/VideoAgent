@@ -20,7 +20,18 @@ class VideoRecord(TypedDict, total=False):
 
 class ToolAgentState(MessagesState):
 
+    task_mode: str
+    metadata_fields: list[str]
+    resource_version: list[int]
+    waiting_goal: str
+    grounding_retry: bool
+    needs_visual: bool
+    observation_cache: dict
+    failed_requests: list[str]
     # Current Task
+    subtask_plan: list[dict]
+    active_task_id: str
+    subtask_calls: int
     deliverables: list[str]
     original_goal: str
     goal_review: dict

@@ -40,7 +40,7 @@ class PlanningTests(unittest.IsolatedAsyncioTestCase):
         ):
             agent = DynamicToolAgent([], tracker=ResourceTracker(directory))
             self.assertIn("待完成：核实视频", await agent.run("分析视频"))
-            self.assertEqual((await agent.get_state())["completion_status"], "partial")
+            self.assertEqual((await agent.get_state())["completion_status"], "failed")
             self.assertEqual(correction_inputs, ["全部完成"])
             await agent.run("你好")
             state = await agent.get_state()
@@ -75,7 +75,7 @@ class PlanningTests(unittest.IsolatedAsyncioTestCase):
                     answer = await agent.run("核实画面")
                     state = await agent.get_state()
                     self.assertIn("待完成", answer)
-                    self.assertEqual(state["completion_status"], "partial")
+                    self.assertEqual(state["completion_status"], "budget_exhausted")
                     self.assertEqual(state["llm_calls"], 1)
                     if isinstance(model, SlowModel):
                         self.assertEqual(state["tool_calls"], 0)
@@ -216,7 +216,7 @@ class PlanningTests(unittest.IsolatedAsyncioTestCase):
             agent = DynamicToolAgent([], tracker=ResourceTracker(directory))
             agent.execution_mode = "D"
             agent.max_llm_calls = 3
-            state = agent.initial_state("Compare observations", "test")
+            state = agent.initial_state("Compare observations step by step", "test")
             state["evidence_bank"] = {
                 key: dict(tool="visual_question_answer", call_id=key)
                 for key in ("E1", "E2")
@@ -226,4 +226,4 @@ class PlanningTests(unittest.IsolatedAsyncioTestCase):
             for index in (0, 2):
                 self.assertFalse(bindings[index][1])
                 self.assertIn("write_todos", bindings[index][0])
-            self.assertEqual(state["completion_status"], "partial")
+            self.assertEqual(state["completion_status"], "failed")

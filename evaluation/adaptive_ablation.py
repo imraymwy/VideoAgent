@@ -36,7 +36,7 @@ async def run(root, arm):
     os.environ["VIDEOAGENT_OUTPUT_DIR"] = str(directory)
     manager = MCPConnectionManager()
     try:
-        tools = await manager.start() if arm in "CD" else []
+        tools = await manager.start() if arm in "CDE" else []
         from observability.resource_tracker import ResourceTracker
         agent = ExperimentAgent(tools,mcp_manager=manager,tracker=ResourceTracker(directory/"traces"))
         agent.execution_mode = arm
@@ -54,6 +54,6 @@ async def run(root, arm):
 if __name__ == "__main__":
     p=argparse.ArgumentParser()
     p.add_argument("directory", type=Path)
-    p.add_argument("arm",choices=list("ABCD"))
+    p.add_argument("arm",choices=list("ABCDE"))
     args=p.parse_args()
     asyncio.run(run(args.directory,args.arm))

@@ -26,7 +26,7 @@ class Capture(ResourceTracker):
 @asynccontextmanager
 async def backend(directory, config):
     os.environ.update(VIDEOAGENT_OUTPUT_DIR=str(directory/'artifacts'),
-                      ENABLE_TOOL_RETRIEVAL=str(config['binding']=='dynamic'),
+                      TOOL_BINDING_MODE='dynamic' if config['binding']=='dynamic' else 'static',
                       ENABLE_TOOL_CATALOG=str(config['catalog']),
                       ENABLE_AUTO_SCHEMA_RECOVERY=str(config['auto_recovery']),
                       TOOL_TOP_K=str(config['top_k']))
