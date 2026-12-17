@@ -1,0 +1,21 @@
+test_mcp_contract (tests.test_video_qa.NativeVideoTests.test_mcp_contract) ... ok
+test_real_frame_mapping_budget_and_fallback (tests.test_video_qa.NativeVideoTests.test_real_frame_mapping_budget_and_fallback) ... ok
+test_video_usage_subset (tests.test_video_qa.NativeVideoTests.test_video_usage_subset) ... ok
+test_event_inspects_real_frames_around_ranked_lead (tests.test_video_overview.EventEvidenceTests.test_event_inspects_real_frames_around_ranked_lead) ... Executing <Task finished name='Task-15' coro=<EventEvidenceTests.test_event_inspects_real_frames_around_ranked_lead() done, defined at /root/autodl-tmp/VideoAgent/tests/test_video_overview.py:59> result=None created at /root/miniconda3/envs/videoagent/lib/python3.11/asyncio/runners.py:100> took 2.704 seconds
+ok
+test_mcp_contracts_separate_search_and_verification (tests.test_video_overview.EventEvidenceTests.test_mcp_contracts_separate_search_and_verification) ... ok
+test_aliases_require_a_unique_match (tests.test_video_overview.OverviewTests.test_aliases_require_a_unique_match) ... ok
+test_window_uses_decoded_timestamps (tests.test_video_overview.OverviewTests.test_window_uses_decoded_timestamps) ... ok
+test_failed_task (tests.test_resource_tracker.TestResourceTracker.test_failed_task) ... ok
+test_task_aggregation (tests.test_resource_tracker.TestResourceTracker.test_task_aggregation) ... ok
+test_usage_normalization (tests.test_resource_tracker.TestResourceTracker.test_usage_normalization) ... ok
+test_fix_parameters_then_split (tests.test_frame_handoff.FrameHandoffTests.test_fix_parameters_then_split) ... ok
+test_permission_is_scoped_to_human_staged_file (tests.test_frame_handoff.FrameHandoffTests.test_permission_is_scoped_to_human_staged_file) ... [需要人工授权] 仅当允许将以下图片发送给配置的视觉模型时，请在另一终端执行 cp -- /tmp/tmpvdum62ve/outside.jpg /tmp/tmpvdum62ve/frames/approved/064d94ec19ff47e99200f359a8b76869/upload.tmp && mv -- /tmp/tmpvdum62ve/frames/approved/064d94ec19ff47e99200f359a8b76869/upload.tmp /tmp/tmpvdum62ve/frames/approved/064d94ec19ff47e99200f359a8b76869/approved.jpg；拒绝请执行 touch /tmp/tmpvdum62ve/frames/approved/064d94ec19ff47e99200f359a8b76869/deny
+[需要人工授权] 仅当允许将以下图片发送给配置的视觉模型时，请在另一终端执行 cp -- /tmp/tmpvdum62ve/outside.jpg /tmp/tmpvdum62ve/frames/approved/1a5f30452cd1438096c90ef968d3a9c5/upload.tmp && mv -- /tmp/tmpvdum62ve/frames/approved/1a5f30452cd1438096c90ef968d3a9c5/upload.tmp /tmp/tmpvdum62ve/frames/approved/1a5f30452cd1438096c90ef968d3a9c5/approved.jpg；拒绝请执行 touch /tmp/tmpvdum62ve/frames/approved/1a5f30452cd1438096c90ef968d3a9c5/deny
+ok
+test_search_gap_survives_until_visual_observation (tests.test_frame_handoff.FrameHandoffTests.test_search_gap_survives_until_visual_observation) ... ok
+
+----------------------------------------------------------------------
+Ran 13 tests in 4.017s
+
+OK

@@ -1,0 +1,5 @@
+# Phase 4 frozen replay protocol
+
+Before measurement, freeze docs/phase3/live.jsonl as the input. Use every archived observation in original order, then repeat it as a new task. Preserve dataset, query, interval, model, configuration and verdict. Keep an independent temporary store for each run. M0 replays the Phase 3 observation and full state. M1 offloads the identical payload. M2 permits exact-condition observed evidence reuse and retains structured references. Compare serialized context estimates (UTF-8 bytes / 4 rounded up), maximum and cumulative, lookup time, replay dispatches, reused records, readback equality and elapsed time. No paid calls; historical visual usage is separate from actual replay usage. Do not score open-scene answer accuracy from this replay.
+ 
+Additional checks: repeated turns, long history, oversized exploration state, distinct video and changed version, uncertain/rejected/error fidelity, restart and reference integrity. Budget 8192 estimated controller tokens, 0 model calls. Report unmeasured controller outcomes as unknown. Phase 1/2/3 regression modules follow phase3/regression.log plus test_phase3_exploration.

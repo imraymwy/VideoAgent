@@ -1,0 +1,306 @@
+{
+  "synthetic": {
+    "builds": [
+      {
+        "stage": "cold",
+        "status": "success",
+        "s": 95.50192753970623,
+        "hit": false,
+        "visual_hit": false,
+        "captions": 6,
+        "attempts": 6,
+        "failures": [],
+        "input": {
+          "sum": 5280,
+          "known": 6,
+          "requests": 6
+        },
+        "output": {
+          "sum": 190,
+          "known": 6,
+          "requests": 6
+        },
+        "input_text": {
+          "sum": 468,
+          "known": 6,
+          "requests": 6
+        },
+        "input_image": {
+          "sum": null,
+          "known": 0,
+          "requests": 6
+        },
+        "input_video": {
+          "sum": 4812,
+          "known": 6,
+          "requests": 6
+        },
+        "embedding_tokens": {
+          "sum": 118,
+          "known": 1,
+          "requests": 1
+        }
+      },
+      {
+        "stage": "hot",
+        "status": "success",
+        "s": 0.20505312085151672,
+        "hit": true,
+        "visual_hit": true,
+        "captions": 6,
+        "attempts": 0,
+        "failures": [],
+        "input": {
+          "sum": null,
+          "known": 0,
+          "requests": 0
+        },
+        "output": {
+          "sum": null,
+          "known": 0,
+          "requests": 0
+        },
+        "input_text": {
+          "sum": null,
+          "known": 0,
+          "requests": 0
+        },
+        "input_image": {
+          "sum": null,
+          "known": 0,
+          "requests": 0
+        },
+        "input_video": {
+          "sum": null,
+          "known": 0,
+          "requests": 0
+        },
+        "embedding_tokens": {
+          "sum": null,
+          "known": 0,
+          "requests": 0
+        }
+      }
+    ],
+    "index_bytes": [
+      91347
+    ],
+    "modes": {
+      "visual": {
+        "queries": 4,
+        "recall": {
+          "1": 0.75,
+          "3": 1.0,
+          "5": 1.0
+        },
+        "mrr": 0.875,
+        "top1_tiou": 0.75,
+        "median_seconds": 0.6021586656570435,
+        "query_embedding_tokens": {
+          "sum": null,
+          "known": 0,
+          "requests": 0
+        }
+      },
+      "text": {
+        "queries": 4,
+        "recall": {
+          "1": 1.0,
+          "3": 1.0,
+          "5": 1.0
+        },
+        "mrr": 1.0,
+        "top1_tiou": 1.0,
+        "median_seconds": 0.994584396481514,
+        "query_embedding_tokens": {
+          "sum": 31,
+          "known": 5,
+          "requests": 5
+        }
+      },
+      "hybrid": {
+        "queries": 4,
+        "recall": {
+          "1": 0.75,
+          "3": 1.0,
+          "5": 1.0
+        },
+        "mrr": 0.875,
+        "top1_tiou": 0.75,
+        "median_seconds": 1.4087955057621002,
+        "query_embedding_tokens": {
+          "sum": 31,
+          "known": 5,
+          "requests": 5
+        }
+      }
+    },
+    "negatives": [
+      {
+        "mode": "visual",
+        "count_at_5": 5,
+        "top1": [
+          10,
+          20
+        ],
+        "score": 0.2134893238544464
+      },
+      {
+        "mode": "text",
+        "count_at_5": 5,
+        "top1": [
+          20,
+          30
+        ],
+        "score": 0.37682244181632996
+      },
+      {
+        "mode": "hybrid",
+        "count_at_5": 5,
+        "top1": [
+          10,
+          20
+        ],
+        "score": 0.032018442622950824
+      }
+    ]
+  },
+  "bbb": {
+    "builds": [
+      {
+        "stage": "resumed_after_interruption",
+        "status": "success",
+        "s": 3084.1932691782713,
+        "hit": false,
+        "visual_hit": true,
+        "captions": 64,
+        "attempts": 60,
+        "failures": [],
+        "input": {
+          "sum": 306986,
+          "known": 60,
+          "requests": 60
+        },
+        "output": {
+          "sum": 7648,
+          "known": 60,
+          "requests": 60
+        },
+        "input_text": {
+          "sum": 5428,
+          "known": 60,
+          "requests": 60
+        },
+        "input_image": {
+          "sum": 8192,
+          "known": 2,
+          "requests": 60
+        },
+        "input_video": {
+          "sum": 293366,
+          "known": 58,
+          "requests": 60
+        },
+        "embedding_tokens": {
+          "sum": 5969,
+          "known": 7,
+          "requests": 7
+        }
+      },
+      {
+        "stage": "hot",
+        "status": "success",
+        "s": 2.1015529334545135,
+        "hit": true,
+        "visual_hit": true,
+        "captions": 64,
+        "attempts": 0,
+        "failures": [],
+        "input": {
+          "sum": null,
+          "known": 0,
+          "requests": 0
+        },
+        "output": {
+          "sum": null,
+          "known": 0,
+          "requests": 0
+        },
+        "input_text": {
+          "sum": null,
+          "known": 0,
+          "requests": 0
+        },
+        "input_image": {
+          "sum": null,
+          "known": 0,
+          "requests": 0
+        },
+        "input_video": {
+          "sum": null,
+          "known": 0,
+          "requests": 0
+        },
+        "embedding_tokens": {
+          "sum": null,
+          "known": 0,
+          "requests": 0
+        }
+      }
+    ],
+    "index_bytes": [
+      966943
+    ],
+    "modes": {
+      "visual": {
+        "queries": 8,
+        "recall": {
+          "1": 0.375,
+          "3": 0.5,
+          "5": 0.625
+        },
+        "mrr": 0.47470238095238093,
+        "top1_tiou": 0.20421122994652408,
+        "median_seconds": 1.4387849420309067,
+        "query_embedding_tokens": {
+          "sum": null,
+          "known": 0,
+          "requests": 0
+        }
+      },
+      "text": {
+        "queries": 8,
+        "recall": {
+          "1": 0.25,
+          "3": 0.375,
+          "5": 0.375
+        },
+        "mrr": 0.39206800144300147,
+        "top1_tiou": 0.2244682400932401,
+        "median_seconds": 1.4693957343697548,
+        "query_embedding_tokens": {
+          "sum": 99,
+          "known": 8,
+          "requests": 8
+        }
+      },
+      "hybrid": {
+        "queries": 8,
+        "recall": {
+          "1": 0.375,
+          "3": 0.5,
+          "5": 0.5
+        },
+        "mrr": 0.49181547619047616,
+        "top1_tiou": 0.25499401913875597,
+        "median_seconds": 1.8061956241726875,
+        "query_embedding_tokens": {
+          "sum": 99,
+          "known": 8,
+          "requests": 8
+        }
+      }
+    },
+    "negatives": []
+  }
+}

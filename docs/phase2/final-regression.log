@@ -1,0 +1,89 @@
+test_embedding_failure_resumes_without_new_captions (tests.test_segment_index.DocumentsTest.test_embedding_failure_resumes_without_new_captions) ... ok
+test_failed_segment_never_published (tests.test_segment_index.DocumentsTest.test_failed_segment_never_published) ... ok
+test_fair_retry_and_cached_artifact (tests.test_segment_index.DocumentsTest.test_fair_retry_and_cached_artifact) ... ok
+test_fallback_binds_timestamps_and_keeps_candidate_status (tests.test_segment_index.DocumentsTest.test_fallback_binds_timestamps_and_keeps_candidate_status) ... ok
+test_independent_embedding_and_caption_invalidation (tests.test_segment_index.DocumentsTest.test_independent_embedding_and_caption_invalidation) ... ok
+test_partial_resume_warm_search_and_isolation (tests.test_segment_index.DocumentsTest.test_partial_resume_warm_search_and_isolation) ... ok
+test_rrf_uses_unique_segments_and_exact_scores (tests.test_segment_index.DocumentsTest.test_rrf_uses_unique_segments_and_exact_scores) ... ok
+test_mcp_contract (tests.test_video_qa.NativeVideoTests.test_mcp_contract) ... ok
+test_real_frame_mapping_budget_and_fallback (tests.test_video_qa.NativeVideoTests.test_real_frame_mapping_budget_and_fallback) ... ok
+test_video_usage_subset (tests.test_video_qa.NativeVideoTests.test_video_usage_subset) ... ok
+test_event_inspects_real_frames_around_ranked_lead (tests.test_video_overview.EventEvidenceTests.test_event_inspects_real_frames_around_ranked_lead) ... Executing <Task finished name='Task-15' coro=<EventEvidenceTests.test_event_inspects_real_frames_around_ranked_lead() done, defined at /root/autodl-tmp/VideoAgent/tests/test_video_overview.py:59> result=None created at /root/miniconda3/envs/videoagent/lib/python3.11/asyncio/runners.py:100> took 12.095 seconds
+ok
+test_mcp_contracts_separate_search_and_verification (tests.test_video_overview.EventEvidenceTests.test_mcp_contracts_separate_search_and_verification) ... ok
+test_aliases_require_a_unique_match (tests.test_video_overview.OverviewTests.test_aliases_require_a_unique_match) ... ok
+test_window_uses_decoded_timestamps (tests.test_video_overview.OverviewTests.test_window_uses_decoded_timestamps) ... ok
+test_failed_task (tests.test_resource_tracker.TestResourceTracker.test_failed_task) ... ok
+test_task_aggregation (tests.test_resource_tracker.TestResourceTracker.test_task_aggregation) ... ok
+test_usage_normalization (tests.test_resource_tracker.TestResourceTracker.test_usage_normalization) ... ok
+test_fix_parameters_then_split (tests.test_frame_handoff.FrameHandoffTests.test_fix_parameters_then_split) ... ok
+test_permission_is_scoped_to_human_staged_file (tests.test_frame_handoff.FrameHandoffTests.test_permission_is_scoped_to_human_staged_file) ... [需要人工授权] 仅当允许将以下图片发送给配置的视觉模型时，请在另一终端执行 cp -- /tmp/tmpqhtlslcu/outside.jpg /tmp/tmpqhtlslcu/frames/approved/03a0f1df5992484995ae122a22431546/upload.tmp && mv -- /tmp/tmpqhtlslcu/frames/approved/03a0f1df5992484995ae122a22431546/upload.tmp /tmp/tmpqhtlslcu/frames/approved/03a0f1df5992484995ae122a22431546/approved.jpg；拒绝请执行 touch /tmp/tmpqhtlslcu/frames/approved/03a0f1df5992484995ae122a22431546/deny
+[需要人工授权] 仅当允许将以下图片发送给配置的视觉模型时，请在另一终端执行 cp -- /tmp/tmpqhtlslcu/outside.jpg /tmp/tmpqhtlslcu/frames/approved/67ed444b9b0346de9ffc54be02c55b23/upload.tmp && mv -- /tmp/tmpqhtlslcu/frames/approved/67ed444b9b0346de9ffc54be02c55b23/upload.tmp /tmp/tmpqhtlslcu/frames/approved/67ed444b9b0346de9ffc54be02c55b23/approved.jpg；拒绝请执行 touch /tmp/tmpqhtlslcu/frames/approved/67ed444b9b0346de9ffc54be02c55b23/deny
+ok
+test_search_gap_survives_until_visual_observation (tests.test_frame_handoff.FrameHandoffTests.test_search_gap_survives_until_visual_observation) ... ok
+test_argument_self_correction (tests.test_eval_scoring_regression.ScoringRegressionTests.test_argument_self_correction) ... ok
+test_missing_file_paraphrase (tests.test_eval_scoring_regression.ScoringRegressionTests.test_missing_file_paraphrase) ... ok
+test_missing_required_tool (tests.test_eval_scoring_regression.ScoringRegressionTests.test_missing_required_tool) ... ok
+test_successful_wrong_argument_not_ignored (tests.test_eval_scoring_regression.ScoringRegressionTests.test_successful_wrong_argument_not_ignored) ... ok
+test_idle_disconnect_and_cleanup (tests.test_mcp_manager_fault_injection.RealFaultInjection.test_idle_disconnect_and_cleanup) ... Executing <Task pending name='mcp-connection-owner' coro=<MCPConnectionManager._owner() running at /root/autodl-tmp/VideoAgent/clients/mcp_connection_manager.py:362> cb=[MCPConnectionManager._owner_finished() at /root/autodl-tmp/VideoAgent/clients/mcp_connection_manager.py:132] created at /root/miniconda3/envs/videoagent/lib/python3.11/asyncio/tasks.py:384> took 0.205 seconds
+execute program '/root/miniconda3/envs/videoagent/bin/python': <_UnixSubprocessTransport pid=6432 running stdin=<_UnixWritePipeTransport fd=7 idle bufsize=0> stdout=<_UnixReadPipeTransport fd=8 polling>>
+Processing request of type ListToolsRequest
+MCP connected generation=1
+Processing request of type CallToolRequest
+
+[MCP] Server connected
+[MCP Tool] get_video_info
+[MCP Tool] extract_frames
+[MCP Tool] extract_frame_at_timestamp
+[MCP Tool] retrieve_video_frames
+[MCP Tool] visual_question_answer
+[MCP Tool] detect_objects
+[MCP Tool] track_objects
+[MCP Tool] read_detection_details
+[MCP Tool] build_video_index
+[MCP Tool] search_video
+[MCP Tool] crop_image
+[MCP Tool] extract_video_clip
+[MCP Tool] video_question_answer
+[MCP Tool] build_segment_index
+[MCP Tool] search_segments
+before {'video_path': 'data/videos/test.mp4', 'fps': 25.0, 'frame_count': 250, 'width': 640, 'height': 480, 'duration_seconds': 10.0} {'generation': 1, 'reconnected': False, 'retried': False}
+<_UnixReadPipeTransport fd=8 polling> was closed by peer
+<_UnixWritePipeTransport fd=7 idle bufsize=0> was closed by peer
+<_UnixSubprocessTransport pid=6432 running stdin=<_UnixWritePipeTransport closed fd=7 closed> stdout=<_UnixReadPipeTransport closed fd=8 closed>> exited with return code -9
+MCP transport failed generation=1 tool=get_video_info error=ClosedResourceError
+execute program '/root/miniconda3/envs/videoagent/bin/python': <_UnixSubprocessTransport pid=6439 running stdin=<_UnixWritePipeTransport fd=7 idle bufsize=0> stdout=<_UnixReadPipeTransport fd=8 polling>>
+Processing request of type ListToolsRequest
+MCP connected generation=2
+Processing request of type CallToolRequest
+
+[MCP] Server connected
+[MCP Tool] get_video_info
+[MCP Tool] extract_frames
+[MCP Tool] extract_frame_at_timestamp
+[MCP Tool] retrieve_video_frames
+[MCP Tool] visual_question_answer
+[MCP Tool] detect_objects
+[MCP Tool] track_objects
+[MCP Tool] read_detection_details
+[MCP Tool] build_video_index
+[MCP Tool] search_video
+[MCP Tool] crop_image
+[MCP Tool] extract_video_clip
+[MCP Tool] video_question_answer
+[MCP Tool] build_segment_index
+[MCP Tool] search_segments
+recovered {'video_path': 'data/videos/test.mp4', 'fps': 25.0, 'frame_count': 250, 'width': 640, 'height': 480, 'duration_seconds': 10.0} {'generation': 2, 'reconnected': True, 'retried': True}
+Processing request of type CallToolRequest
+followup {'video_path': 'data/videos/test.mp4', 'fps': 25.0, 'frame_count': 250, 'width': 640, 'height': 480, 'duration_seconds': 10.0} {'generation': 2, 'reconnected': False, 'retried': False}
+Case A PASS: generation 1->2, PID 6432->6439, recovery 16.985s, reconnects=1
+<_UnixReadPipeTransport fd=8 polling> was closed by peer
+<_UnixSubprocessTransport pid=6439 running stdin=<_UnixWritePipeTransport closed fd=7 closed> stdout=<_UnixReadPipeTransport closed fd=8 closed>> exited with return code -15
+Executing <Task pending name='Task-39' coro=<RealFaultInjection.test_idle_disconnect_and_cleanup() running at /root/autodl-tmp/VideoAgent/tests/test_mcp_manager_fault_injection.py:95> cb=[_run_until_complete_cb() at /root/miniconda3/envs/videoagent/lib/python3.11/asyncio/base_events.py:181] created at /root/miniconda3/envs/videoagent/lib/python3.11/asyncio/runners.py:100> took 1.310 seconds
+Case B PASS: children=0, active sessions=0, pending tasks=0, unhandled loop errors=0
+ok
+
+----------------------------------------------------------------------
+Ran 25 tests in 47.407s
+
+OK

@@ -1,0 +1,12 @@
+test_embedding_failure_resumes_without_new_captions (tests.test_segment_index.DocumentsTest.test_embedding_failure_resumes_without_new_captions) ... ok
+test_failed_segment_never_published (tests.test_segment_index.DocumentsTest.test_failed_segment_never_published) ... ok
+test_fair_retry_and_cached_artifact (tests.test_segment_index.DocumentsTest.test_fair_retry_and_cached_artifact) ... ok
+test_fallback_binds_timestamps_and_keeps_candidate_status (tests.test_segment_index.DocumentsTest.test_fallback_binds_timestamps_and_keeps_candidate_status) ... ok
+test_independent_embedding_and_caption_invalidation (tests.test_segment_index.DocumentsTest.test_independent_embedding_and_caption_invalidation) ... ok
+test_partial_resume_warm_search_and_isolation (tests.test_segment_index.DocumentsTest.test_partial_resume_warm_search_and_isolation) ... ok
+test_rrf_uses_unique_segments_and_exact_scores (tests.test_segment_index.DocumentsTest.test_rrf_uses_unique_segments_and_exact_scores) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.304s
+
+OK

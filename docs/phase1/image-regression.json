@@ -1,0 +1,41 @@
+{
+  "model": "qwen3-vl-plus",
+  "request_id": "chatcmpl-426c4ba7-beb2-9226-9044-4b5c61f4723f",
+  "answer": "{\n    \"observations\": [\n        {\n            \"frame_id\": 1,\n            \"status\": \"answered\",\n            \"answer\": \"图像中有一个亮绿色的矩形物体，位于画面左侧边缘附近（水平方向偏左，垂直方向居中），背景为纯黑色。\"\n        },\n        {\n            \"frame_id\": 2,\n            \"status\": \"answered\",\n            \"answer\": \"图像中仍为同一个亮绿色矩形物体，颜色与形状未变，背景仍为纯黑色；但该矩形已移动至画面右侧中部位置（水平方向偏右，垂直方向居中）。\"\n        }\n    ],\n    \"summary\": \"两张图片中均只有一个亮绿色矩形物体，背景为纯黑色。从帧1到帧2，该矩形从画面左侧移动到了右侧，表明其发生了水平向右的位置变化，无其他物体或颜色变化。\"\n}",
+  "structured_answer": {
+    "observations": [
+      {
+        "frame_id": 1,
+        "status": "answered",
+        "answer": "图像中有一个亮绿色的矩形物体，位于画面左侧边缘附近（水平方向偏左，垂直方向居中），背景为纯黑色。"
+      },
+      {
+        "frame_id": 2,
+        "status": "answered",
+        "answer": "图像中仍为同一个亮绿色矩形物体，颜色与形状未变，背景仍为纯黑色；但该矩形已移动至画面右侧中部位置（水平方向偏右，垂直方向居中）。"
+      }
+    ],
+    "summary": "两张图片中均只有一个亮绿色矩形物体，背景为纯黑色。从帧1到帧2，该矩形从画面左侧移动到了右侧，表明其发生了水平向右的位置变化，无其他物体或颜色变化。"
+  },
+  "finish_reason": "stop",
+  "usage": {
+    "completion_tokens": 191,
+    "prompt_tokens": 936,
+    "total_tokens": 1127,
+    "completion_tokens_details": {
+      "accepted_prediction_tokens": null,
+      "audio_tokens": null,
+      "reasoning_tokens": null,
+      "rejected_prediction_tokens": null,
+      "text_tokens": 191
+    },
+    "prompt_tokens_details": {
+      "audio_tokens": null,
+      "cache_write_tokens": null,
+      "cached_tokens": 0,
+      "image_tokens": 604,
+      "text_tokens": 332
+    }
+  },
+  "model_latency_seconds": 5.367772847414017
+}

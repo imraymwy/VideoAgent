@@ -1,0 +1,470 @@
+[
+  {
+    "name": "get_video_info",
+    "description": "\n    Retrieve video metadata, including duration, FPS, frame count and resolution.\n\n    Use when video properties or valid temporal ranges are needed.\n\n    Returns video metadata without performing visual inference.\n\n    Does not analyze visual content or identify objects.\n    ",
+    "inputSchema": {
+      "properties": {
+        "video_path": {
+          "title": "Video Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "video_path"
+      ],
+      "title": "get_video_infoArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "extract_frames",
+    "description": "\n    Batch extract multiple video frames at regular temporal intervals.\n\n    Use for multi-frame sampling, scene inspection and\n    visual analysis across multiple timestamps.\n\n    Args:\n        video_path: Input video file path.\n        interval_seconds: Time interval between sampled frames.\n        start_seconds: Inclusive start time in seconds.\n        end_seconds: Exclusive end time; None means video end.\n        sampling_mode: \"uniform\" spreads max_frames across the requested range;\n            \"interval\" samples at interval_seconds and stops at max_frames.\n            change_aware selects visual transitions. local_dense samples a range\n            or center_seconds ± radius_seconds, with optional sampling_fps.\n        exclude_frame_indices: Skip previously analyzed source frames.\n        max_frames: Maximum number of frames to extract.\n\n    Returns image paths, frame indices and actual timestamps.\n\n    Sampling does not guarantee that every video frame\n    or every event is covered.\n\n    This tool extracts images but does not interpret\n    their visual content.\n    ",
+    "inputSchema": {
+      "properties": {
+        "video_path": {
+          "title": "Video Path",
+          "type": "string"
+        },
+        "interval_seconds": {
+          "default": 1.0,
+          "title": "Interval Seconds",
+          "type": "number"
+        },
+        "max_frames": {
+          "default": 8,
+          "title": "Max Frames",
+          "type": "integer"
+        },
+        "start_seconds": {
+          "default": 0.0,
+          "title": "Start Seconds",
+          "type": "number"
+        },
+        "end_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End Seconds"
+        },
+        "sampling_mode": {
+          "default": "interval",
+          "title": "Sampling Mode",
+          "type": "string"
+        },
+        "exclude_frame_indices": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exclude Frame Indices"
+        },
+        "sampling_fps": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sampling Fps"
+        },
+        "center_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Center Seconds"
+        },
+        "radius_seconds": {
+          "default": 1.0,
+          "title": "Radius Seconds",
+          "type": "number"
+        }
+      },
+      "required": [
+        "video_path"
+      ],
+      "title": "extract_framesArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "extract_frame_at_timestamp",
+    "description": "\n    Extract a single video frame corresponding to a specified timestamp.\n\n    Use for visual analysis at a particular moment.\n\n    Args:\n        video_path: Input video file path.\n        timestamp_seconds: Requested timestamp in seconds.\n\n    Returns the image path, frame index, requested\n    timestamp and actual extracted timestamp.\n\n    The actual timestamp may differ slightly from\n    the requested timestamp due to discrete frame sampling.\n\n    Use the returned actual timestamp as evidence.\n\n    This tool does not perform visual inference.\n    ",
+    "inputSchema": {
+      "properties": {
+        "video_path": {
+          "title": "Video Path",
+          "type": "string"
+        },
+        "timestamp_seconds": {
+          "title": "Timestamp Seconds",
+          "type": "number"
+        }
+      },
+      "required": [
+        "video_path",
+        "timestamp_seconds"
+      ],
+      "title": "extract_frame_at_timestampArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "retrieve_video_frames",
+    "description": "Rank candidate frames for a query by scanning a video or a time window.\n\n    Use for one-off visual searches. Returns candidate image paths, source\n    timestamps (seconds), and selection cues for subsequent verification.\n    For repeated queries on an existing CLIP index, use search_video.\n    ",
+    "inputSchema": {
+      "properties": {
+        "video_path": {
+          "title": "Video Path",
+          "type": "string"
+        },
+        "query": {
+          "title": "Query",
+          "type": "string"
+        },
+        "start_seconds": {
+          "default": 0.0,
+          "title": "Start Seconds",
+          "type": "number"
+        },
+        "end_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End Seconds"
+        }
+      },
+      "required": [
+        "video_path",
+        "query"
+      ],
+      "title": "retrieve_video_framesArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "visual_question_answer",
+    "description": "Verify a visual question against up to eight supplied images.\n\n    Pass the image paths and corresponding actual timestamps in matching order\n    from frame extraction or retrieval. Returns per-image observations with\n    answered/uncertain status, evidence coverage, and a summary.\n    ",
+    "inputSchema": {
+      "properties": {
+        "image_paths": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Image Paths",
+          "type": "array"
+        },
+        "timestamps": {
+          "items": {
+            "type": "number"
+          },
+          "title": "Timestamps",
+          "type": "array"
+        },
+        "question": {
+          "title": "Question",
+          "type": "string"
+        }
+      },
+      "required": [
+        "image_paths",
+        "timestamps",
+        "question"
+      ],
+      "title": "visual_question_answerArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "detect_objects",
+    "description": "\n    Closed-set YOLO object detection and counting for supported COCO categories only, not arbitrary colors, shapes or semantic concepts.\n\n    Suitable for detecting, counting and localizing objects\n    belonging to supported categories, such as person,\n    car, bicycle and dog.\n\n    Args:\n        image_path: Path of a single input image.\n        conf: Detection confidence threshold.\n        target_class: Supported English COCO class name or \"all\".\n\n    Returns:\n    - Detected object count.\n    - Class-wise counts.\n    - Spatial distribution.\n    - Annotated image path.\n    - Detailed detection result JSON path.\n\n    Limitations:\n    - Only supports the detector's predefined categories.\n    - Does not recognize arbitrary geometric shapes,\n      colors, attributes or open-ended descriptions.\n    - target_class=\"all\" means all supported categories,\n      not all objects or concepts visible in the image.\n    - Unsupported categories cannot be enabled by\n      changing synonyms or selecting \"all\".\n    - Zero detections do not establish the absence\n      of unsupported visual concepts.\n    - Detection results are model predictions, not ground truth.\n    ",
+    "inputSchema": {
+      "properties": {
+        "image_path": {
+          "title": "Image Path",
+          "type": "string"
+        },
+        "conf": {
+          "default": 0.25,
+          "title": "Conf",
+          "type": "number"
+        },
+        "target_class": {
+          "default": "all",
+          "title": "Target Class",
+          "type": "string"
+        }
+      },
+      "required": [
+        "image_path"
+      ],
+      "title": "detect_objectsArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "track_objects",
+    "description": "\n    Multi-object tracking and trajectory analysis for supported COCO categories over consecutive video frames.\n\n    Uses YOLO and ByteTrack to associate detected\n    objects across frames.\n\n    Suitable for:\n    - Cross-frame object association.\n    - Object trajectories and movement analysis.\n    - First and last appearance timestamps.\n    - Counting distinct tracked identities.\n\n    Args:\n        video_path: Input video file path.\n        target_class: Supported English COCO category or \"all\".\n        max_seconds: Duration to analyze from the video beginning.\n        conf: Detection confidence threshold.\n\n    Returns track summaries, temporal information,\n    movement information and a full trajectory file path.\n\n    Limitations:\n    - Supports only predefined detector categories.\n    - Analyzes at most the first 30 seconds.\n    - Unique track count is not the object count\n      at a particular timestamp.\n    - Track summaries are not single-frame bounding box lists.\n    - Tracking identities may contain association errors.\n    ",
+    "inputSchema": {
+      "properties": {
+        "video_path": {
+          "title": "Video Path",
+          "type": "string"
+        },
+        "target_class": {
+          "default": "all",
+          "title": "Target Class",
+          "type": "string"
+        },
+        "max_seconds": {
+          "default": 10.0,
+          "title": "Max Seconds",
+          "type": "number"
+        },
+        "conf": {
+          "default": 0.1,
+          "title": "Conf",
+          "type": "number"
+        }
+      },
+      "required": [
+        "video_path"
+      ],
+      "title": "track_objectsArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "read_detection_details",
+    "description": "\n    Read exact bounding boxes, class labels and confidence scores from an existing detection result JSON artifact without rerunning inference.\n\n    Suitable for accessing detailed object detection\n    records that are not included in summary observations.\n\n    Returns individual detection records, including\n    class, confidence and bounding box coordinates.\n\n    Bounding box format: [x1, y1, x2, y2].\n\n    Pagination:\n    - offset specifies the starting record.\n    - limit specifies the maximum records per request.\n    - If has_more is true, read additional pages\n      when required by the user.\n\n    Limitations:\n    - Requires an existing compatible detection result file.\n    - Does not perform object detection.\n    - Does not support arbitrary JSON files or tracking artifacts.\n    ",
+    "inputSchema": {
+      "properties": {
+        "result_file": {
+          "description": "Path of an existing detection result JSON file, not an image, video or tracking result file.",
+          "title": "Result File",
+          "type": "string"
+        },
+        "offset": {
+          "default": 0,
+          "description": "Starting offset for pagination.",
+          "minimum": 0,
+          "title": "Offset",
+          "type": "integer"
+        },
+        "limit": {
+          "default": 20,
+          "description": "Maximum number of records per page, up to 50.",
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "result_file"
+      ],
+      "title": "read_detection_detailsArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "build_video_index",
+    "description": "\n    Build a reusable CLIP and FAISS multimodal video index for natural-language frame retrieval.\n\n    Samples video frames and encodes their visual content\n    into a searchable embedding space.\n\n    Args:\n        video_path: Input video file path.\n        interval_seconds: Temporal sampling interval.\n        start_seconds: Inclusive start time in seconds.\n        end_seconds: Exclusive end time; None means video end.\n        sampling_mode: \"budget_full\" respects frequency and budget across the full range. \"uniform\" spreads max_frames across the requested range;\n            \"interval\" samples at interval_seconds and stops at max_frames.\n            Use uniform for coarse whole-video exploration.\n        max_frames: Maximum number of indexed frames.\n\n    Returns index_id, indexed frame count,\n    embedding dimension and temporal coverage.\n\n    An existing compatible index can support multiple\n    semantic queries without rebuilding.\n\n    Limitations:\n    - Indexes at most 600 sampled frames per request.\n    - Does not index every frame unless sampling covers them.\n    - Does not itself confirm the presence of a specific concept.\n    - Events between sampled frames may be missed.\n    ",
+    "inputSchema": {
+      "properties": {
+        "video_path": {
+          "title": "Video Path",
+          "type": "string"
+        },
+        "interval_seconds": {
+          "default": 1.0,
+          "title": "Interval Seconds",
+          "type": "number"
+        },
+        "max_frames": {
+          "default": 100,
+          "title": "Max Frames",
+          "type": "integer"
+        },
+        "start_seconds": {
+          "default": 0.0,
+          "title": "Start Seconds",
+          "type": "number"
+        },
+        "end_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End Seconds"
+        },
+        "sampling_mode": {
+          "default": "budget_full",
+          "title": "Sampling Mode",
+          "type": "string"
+        }
+      },
+      "required": [
+        "video_path"
+      ],
+      "title": "build_video_indexArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "search_video",
+    "description": "\n    Retrieve semantically relevant video frames using natural-language queries; returns ranked candidates rather than verified detections.\n\n    Searches an existing multimodal video index for\n    frames matching a textual visual description.\n\n    Supports queries about objects, colors, shapes,\n    scenes, attributes and other visual concepts.\n\n    Args:\n        index_id: Identifier of an existing video index.\n        query: Concise English visual description.\n        queries: Alternative descriptions pooled by best cosine similarity.\n        diversity: MMR redundancy penalty weight between 0 and 1.\n        exclude_frame_indices: Skip previously analyzed source frames.\n        top_k: Number of ranked candidate frames to retrieve.\n        start_seconds: Optional inclusive lower time bound.\n        end_seconds: Optional exclusive upper time bound.\n        Bounds filter existing indexed frames; they do not add new frames.\n\n    Example queries:\n        \"a red car\"\n        \"people walking\"\n        \"a green rectangle\"\n\n    Returns:\n    - Ranked candidate frames.\n    - Similarity scores.\n    - Image paths.\n    - Frame indices and actual timestamps.\n\n    Limitations:\n    - Similarity scores are not calibrated probabilities\n      of concept presence.\n    - Retrieved frames are candidate evidence,\n      not confirmed visual detections.\n    - Visual verification requires a tool whose capabilities\n      match the queried concept.\n    - Retrieval is restricted to indexed frames.\n    - Missing retrieval results do not establish absence\n      from the entire video.\n    ",
+    "inputSchema": {
+      "properties": {
+        "index_id": {
+          "title": "Index Id",
+          "type": "string"
+        },
+        "query": {
+          "default": "",
+          "title": "Query",
+          "type": "string"
+        },
+        "top_k": {
+          "default": 5,
+          "title": "Top K",
+          "type": "integer"
+        },
+        "start_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start Seconds"
+        },
+        "end_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End Seconds"
+        },
+        "queries": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Queries"
+        },
+        "diversity": {
+          "default": 0.0,
+          "title": "Diversity",
+          "type": "number"
+        },
+        "exclude_frame_indices": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exclude Frame Indices"
+        }
+      },
+      "required": [
+        "index_id"
+      ],
+      "title": "search_videoArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "crop_image",
+    "description": "\n    Crop a rectangular image region using bounding box coordinates for focused visual inspection.\n\n    Suitable for:\n    - Extracting a region of interest.\n    - Isolating individual objects.\n    - Inspecting fine-grained object attributes.\n    - Preparing local image regions for further analysis.\n\n    Returns:\n    - cropped_image_path: Path of the saved cropped image.\n    - source_image_path: Path of the original image.\n    - actual_bbox: Actual crop coordinates after clipping.\n    - crop_size: Width and height of the cropped image.\n\n    Limitations:\n    - Requires an existing image and valid pixel coordinates.\n    - Does not detect objects or generate bounding boxes.\n    - Does not interpret visual content.\n    - Bounding boxes refer to the input image coordinates.\n    - Cropping does not create additional image detail.\n    ",
+    "inputSchema": {
+      "properties": {
+        "image_path": {
+          "description": "Path of an existing image or video frame.",
+          "title": "Image Path",
+          "type": "string"
+        },
+        "bbox": {
+          "description": "Bounding box in pixel coordinates [x1, y1, x2, y2], representing top-left and bottom-right corners.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "title": "Bbox",
+          "type": "array"
+        },
+        "padding": {
+          "default": 0,
+          "description": "Optional extra pixels around the bounding box.",
+          "maximum": 512,
+          "minimum": 0,
+          "title": "Padding",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "image_path",
+        "bbox"
+      ],
+      "title": "crop_imageArguments",
+      "type": "object"
+    }
+  }
+]

@@ -1,0 +1,7 @@
+test_long_history_preserves_goal_and_artifact (tests.test_phase4_memory.HistoryTests.test_long_history_preserves_goal_and_artifact) ... Executing <Task finished name='Task-2' coro=<HistoryTests.test_long_history_preserves_goal_and_artifact() done, defined at /root/autodl-tmp/VideoAgent/tests/test_phase4_memory.py:93> result=None created at /root/miniconda3/envs/videoagent/lib/python3.11/asyncio/runners.py:100> took 7.419 seconds
+ok
+
+----------------------------------------------------------------------
+Ran 1 test in 7.423s
+
+OK

@@ -1,0 +1,932 @@
+diff --git a/.dockerignore b/.dockerignore
+index 659534b..39f87c5 100644
+--- a/.dockerignore
++++ b/.dockerignore
+@@ -1,5 +1,6 @@
+ **
+ !Dockerfile
++!requirements.txt
+ !requirements-docker.txt
+ !requirements_snapshot.txt
+ !agent/
+diff --git a/.env.example b/.env.example
+index e8aa536..f35d9a9 100644
+--- a/.env.example
++++ b/.env.example
+@@ -19,9 +19,8 @@ AGENT_MAX_LLM_CALLS=48
+ AGENT_MAX_TOOL_CALLS=120
+ AGENT_MAX_SECONDS=900
+ 
+-# Goal-driven execution: D enables reflection and completion checks for multi-step visual work.
+-# D: goal review in ReAct; E: overall plan with one active ReAct subtask
+-AGENT_EXECUTION_MODE=D
++# Legacy DynamicToolAgent experiments only. CLI and FastAPI use Deep Agents.
++AGENT_EXECUTION_MODE=E
+ AGENT_MAX_TOKENS=500000
+ AGENT_MAX_REPLANS=4
+ AGENT_MAX_STALLED=5
+diff --git a/Dockerfile b/Dockerfile
+index 98dc504..f8883da 100644
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -14,7 +14,7 @@ RUN apt-get update && apt-get install -y \
+ 
+ COPY requirements.txt .
+ 
+-RUN pip install --no-cache-dir -r requirements.txt
++RUN pip install --extra-index-url https://download.pytorch.org/whl/cpu --no-cache-dir -r requirements.txt
+ 
+ COPY . .
+ 
+diff --git a/README.md b/README.md
+index a3bfe75..8f47b45 100644
+--- a/README.md
++++ b/README.md
+@@ -1,6 +1,6 @@
+ # VideoAgent v2.0
+ 
+-VideoAgent 是面向视频理解的多模态 Agent。LangGraph 控制器用 BM25 检索工具描述，按需加载工具并保存上下文与 checkpoint。MCP Owner Task 通过 stdio 管理同一后端容器中的视觉子进程。YOLO、CLIP 和 FAISS 在 CPU 上运行，语言和视觉问答通过 DashScope 的 OpenAI 兼容接口调用。
++VideoAgent 是面向视频理解的多模态 Agent。CLI（main_dynamic.py）和 FastAPI 使用 LangChain Deep Agents SDK，直接注册 MCP 服务发现的视频工具。SDK 提供规划、子代理和会话检查点。MCP Owner Task 通过 stdio 管理同一后端容器中的视觉子进程。YOLO、CLIP 和 FAISS 在 CPU 上运行，语言和视觉问答通过 DashScope 的 OpenAI 兼容接口调用。
+ 
+ ## Docker 部署
+ 
+diff --git a/agent/dynamic_tool_agent.py b/agent/dynamic_tool_agent.py
+index 6c7b689..6eff162 100644
+--- a/agent/dynamic_tool_agent.py
++++ b/agent/dynamic_tool_agent.py
+@@ -4,14 +4,15 @@ import math
+ import os
+ import re
+ import time
++from functools import partial
+ from uuid import uuid4
+ from enum import Enum
+ from agent.subtask_plan import plan_subtasks, submit_subtask, revise_subtask, transition
+-from agent.frame_fallback import fallback_frame_step
++from agent.frame_fallback import fallback_frame_step, frame_request
+ from agent.frame_handoff import approved_paths, prepare_calls, verified_inputs
+ from agent.goal_tracking import candidate_checks, reference_repeated_answers, annotate_evidence, save_note, collect_evidence, evidence_context, issues, read_original, reflect_goal, recall_evidence, validate_review, plan_followup, validate_followup
+ from agent.observation_cache import cache_entry, request_key, valid as cache_valid
+-from agent.task_control import SHORT_NUMERIC_FORMAT, REFERENCE, metadata_fields, resolve, version
++from agent.task_control import SHORT_NUMERIC_FORMAT, REFERENCE, metadata_fields, needs_plan, resolve, version
+ from agent.state_manager import StateManager
+ from agent.context_builder import ContextBuilder
+ from langchain_core.messages import (
+@@ -107,9 +108,9 @@ class DynamicToolAgent:
+         self.max_seconds = float(os.getenv("AGENT_MAX_SECONDS", "900"))
+         if min(self.max_llm, self.max_tools, self.max_seconds) <= 0 or not math.isfinite(self.max_seconds):
+             raise ValueError("Execution budgets must be positive and finite")
+-        self.execution_mode = os.getenv("AGENT_EXECUTION_MODE", "D").upper()
++        self.execution_mode = os.getenv("AGENT_EXECUTION_MODE", "E").upper()
+         if self.execution_mode not in {"A","B","C","D","E"}:
+-            raise ValueError("AGENT_EXECUTION_MODE must be A, B, C or D")
++            raise ValueError("AGENT_EXECUTION_MODE must be A, B, C, D or E")
+         self.max_tokens = int(os.getenv("AGENT_MAX_TOKENS", "500000"))
+         self.max_replans = int(os.getenv("AGENT_MAX_REPLANS", "4"))
+         self.max_stalled = int(os.getenv("AGENT_MAX_STALLED", "5"))
+@@ -262,7 +263,7 @@ class DynamicToolAgent:
+ 
+     async def agent_node(
+         self,
+-        state: ToolAgentState
++        state: ToolAgentState, *, phase=None
+     ):
+ 
+         print("\n[Node] Agent")
+@@ -274,15 +275,23 @@ class DynamicToolAgent:
+         consumed = sum(state.get(k, 0) for k in ("input_tokens","output_tokens","expert_tokens"))
+         if consumed >= self.max_tokens:
+             return self.partial_result(state, "Token预算已达到")
+-        fallback = fallback_frame_step(state)
++        if (phase == "planner" and state.get("active_video") and "get_video_info" in self.tool_map
++                and state.get("task_mode") == "plan" and not state.get("tool_calls")):
++            call = dict(id=str(uuid4()), name="get_video_info", args={"video_path": state["active_video"]})
++            names = list(dict.fromkeys([*state.get("selected_tool_names", []), "get_video_info"]))
++            return {"messages": [AIMessage(content="", tool_calls=[call])],
++                    "allowed_tool_names": ["get_video_info"], "selected_tool_names": names}
++        fallback = fallback_frame_step(state) if self.execution_mode != "E" or phase == "frame" else None
+         if fallback:
++            if phase == "frame":
++                fallback["allowed_tool_names"] = state.get("selected_tool_names", [])
+             return fallback
+         layered = self.execution_mode == "E"
+         plan = state.get("subtask_plan", [])
+         active = state.get("active_task_id", "")
+         current = next((s for s in plan if s["id"] == active), None)
+         stalled = state.get("stalled_steps", 0) >= self.max_stalled
+-        if stalled and not (layered and current and current["status"] == "pending"):
++        if stalled and (not layered or not current):
+             return self.partial_result(state, "连续工具轮次无进展")
+         bank = state.get("evidence_bank", {})
+         goal = state.get("goal_review", {})
+@@ -313,17 +322,17 @@ class DynamicToolAgent:
+         forced = review_tool.name if reflection else write_todos.name if review else None
+         if layered:
+             active_tools = [t for t in active_tools if t.name != write_todos.name]
+-            if not plan:
+-                active_tools.append(plan_subtasks)
+-                if len(visual) > 1:
++            if phase == "planner":
++                active_tools = [plan_subtasks]
++                if state.get("task_mode") == "plan":
+                     forced = plan_subtasks.name
+-            elif current and current["status"] in {"blocked", "partially_supported"}:
++            elif phase == "replanner":
+                 active_tools, forced = [revise_subtask], revise_subtask.name
+-            elif current:
++            elif phase == "executor":
+                 active_tools.extend([submit_subtask, annotate_evidence, recall_evidence])
+                 if stalled or state.get("subtask_calls", 0) >= self.max_stalled * 2:
+                     forced = submit_subtask.name
+-            else:
++            elif phase == "report":
+                 active_tools, forced = [], None
+ 
+         print(
+@@ -371,13 +380,24 @@ class DynamicToolAgent:
+         if state.get("grounding_retry"):
+             prompt += "\nObtain a visual observation before answering. If inspection fails, report the limitation."
+         if layered:
+-            prompt = SYSTEM_PROMPT + (
+-                "\n简单请求直接执行。复杂请求先用 plan_subtasks 按用户交付要求拆分，并给出验收条件。"
+-                "只推进 active_task_id 指定的子任务，自行选择工具或复用已有证据。区分观察与推断；"
+-                "部分验收条件已满足时提交 partially_supported：finding 写已确认部分，open_question 写仍缺什么。采样空白不能证明事件没有发生。若现有观察可同时支持不同解释，保留疑问并自主选择验证动作，或说明为何暂缓。完全受阻才用 blocked。"
+-                "所有子任务处理后按原目标汇总正文，引用 [E编号]、时间戳和真实截图路径；保留未解决事项。"
+-                "\nPlan and execution state: " + json.dumps({"active_task_id": active, "steps": plan}, ensure_ascii=False)
+-            )
++            if phase == "react":
++                instruction = "直接解决当前请求。按需调用业务工具，取得充分证据后回答。"
++            elif phase == "frame":
++                instruction = "检查用户指定的单帧并依据观察回答。"
++            elif not plan:
++                instruction = "按原任务的交付要求制定有序子任务，每项写明验收条件。单帧观察和两个独立画面的对比均设 temporal=false。仅在用户要求验证连续过程、跨时身份或因果关系时设 true。相对时间使用已核实的时长计算；时长未知则保留相对位置。"
++            elif not current:
++                instruction = "按原目标汇总各项结果，引用证据编号、时间戳和真实截图路径，说明未解决事项。" + json.dumps(plan, ensure_ascii=False)
++            elif current["status"] == "pending":
++                instruction = "只处理当前子任务。用业务工具取得证据，通过 submit_subtask 提交验收结果。证据不足时提交已确认部分和剩余问题。" + json.dumps(current, ensure_ascii=False)
++            else:
++                instruction = "评估当前子任务的阻碍，决定更换动作重试还是暂缓并继续后续任务。" + json.dumps(current, ensure_ascii=False)
++            metadata = state.get("video_records", {}).get(state.get("active_video"), {})
++            duration = metadata.get("metadata", {}).get("duration_seconds")
++            if (duration and metadata.get("metadata_version") == state.get("resource_version")
++                    and isinstance(duration, (float, int)) and math.isfinite(duration)):
++                instruction += f"\n已核实视频时长 {duration} 秒，全片中点 {duration / 2:.3f} 秒。"
++            prompt = SYSTEM_PROMPT + "\n" + instruction
+         if adaptive:
+             prompt += ("\n围绕用户交付要求反思。识别跨帧身份冲突，单帧不能证明连续动作、因果、全片缺失或结局。"
+                        "先用证据ID引用观察。存在核心缺口时用 reflect_goal 登记问题及新增任务，通过 focus_gap 指明下一步想回答的问题，自选合适工具验证；"
+@@ -636,6 +656,11 @@ class DynamicToolAgent:
+         if invalid_submission and not response.tool_calls:
+             final = {"messages":[response], "completion_status":"subtask_continue",
+                      "stalled_steps":state.get("stalled_steps",0)+1}
++        if layered and not plan and state.get("task_mode") == "plan" and not response.tool_calls:
++            final = {"messages": [response], "completion_status": "subtask_continue",
++                     "stalled_steps": state.get("stalled_steps", 0) + 1}
++        if layered:
++            final["allowed_tool_names"] = [tool.name for tool in active_tools]
+         if layered and current:
+             final["subtask_calls"] = state.get("subtask_calls", 0) + 1
+         if final.get("completion_status") == "partial":
+@@ -746,6 +771,9 @@ class DynamicToolAgent:
+                 results.append(ToolMessage(content=stopped, tool_call_id=call["id"], name=name, status="error"))
+                 continue
+             admitted += 1
++            if self.execution_mode == "E" and state.get("task_mode") != "direct" and name not in state.get("allowed_tool_names", []):
++                results.append(ToolMessage(name=name, tool_call_id=call["id"], status="error", content="Tool unavailable in this phase."))
++                continue
+             local_review = plan_followup.name if self.execution_mode == "C" else reflect_goal.name
+             if self.execution_mode == "E" and (boundary or (len(calls) > 1 and name in {plan_subtasks.name, submit_subtask.name, revise_subtask.name})):
+                 results.append(ToolMessage(name=name, tool_call_id=call["id"], status="error", content="Submit a plan boundary alone."))
+@@ -1508,7 +1536,14 @@ class DynamicToolAgent:
+         if problem and reference or (direct or visual) and not source:
+             return {"waiting_goal": query, "completion_status": "waiting_for_user",
+                     "messages": [AIMessage(content=problem or "请提供要查看的视频文件名或路径。")]}
+-        mode = "direct" if direct else "plan" if self.execution_mode == "E" or re.search(r"交付项|分步骤|制定计划|step.by.step", query, re.I) else "react"
++        if direct:
++            mode = "direct"
++        elif self.execution_mode == "E" and frame_request(query):
++            mode = "frame"
++        elif needs_plan(query):
++            mode = "plan"
++        else:
++            mode = "react"
+         names = list(self.tool_map)
+         if self.enable_retrieval:
+             hint = "get_video_info" if direct else query
+@@ -1551,12 +1586,84 @@ class DynamicToolAgent:
+         call = {"id":str(uuid4()), "name":"get_video_info", "args":{"video_path":path}}
+         return {"messages":[AIMessage(content="", tool_calls=[call])]}
+ 
++    def control_progress(self, state):
++        active = state.get("active_task_id")
++        plan = state.get("subtask_plan", [])
++        current = next((row for row in plan if row["id"] == active), None)
++        if current is None:
++            return {}
++        pending = current["status"] == "pending"
++        stalled = state.get("stalled_steps", 0) >= self.max_stalled
++        exhausted = state.get("subtask_calls", 0) >= 2 * self.max_stalled
++        if pending and (stalled or exhausted):
++            action = submit_subtask.name
++            args = dict(task_id=active, outcome="blocked", evidence=[],
++                        finding="当前执行尝试达到停滞或轮次上限", open_question=current["acceptance"])
++        elif not pending and (stalled or state.get("replans", 0) >= self.max_replans):
++            action = revise_subtask.name
++            args = dict(task_id=active, decision="defer", reason="重规划停滞或重试预算已耗尽")
++        else:
++            return {}
++        plan, active = transition(action, args, plan, active, state.get("evidence_bank", {}))
++        versions = state.get("plan_versions", [])
++        event = dict(version=len(versions)+1, action=action, active_task_id=active, arguments=args)
++        self.resource_tracker.record("progress_control", **event)
++        return dict(subtask_plan=plan, active_task_id=active, subtask_calls=0,
++                    stalled_steps=0, plan_versions=[*versions, event])
++
++    def build_execution_graph(self, builder):
++        def phase(state):
++            if state.get("task_mode") in {"direct", "frame", "react"}:
++                return state["task_mode"]
++            plan = state.get("subtask_plan", [])
++            if not plan:
++                return "planner"
++            active = state.get("active_task_id")
++            if not active:
++                return "report"
++            current = next(step for step in plan if step["id"] == active)
++            return "executor" if current["status"] == "pending" else "replanner"
++
++        def after_model(state):
++            if state.get("completion_status") in {"ground", "subtask_continue", "revise_delivery"}:
++                return "progress"
++            return tools_condition(state)
++
++        builder.add_node("prepare_task", self.prepare_task)
++        builder.add_edge(START, "prepare_task")
++        builder.add_conditional_edges("prepare_task", lambda s: END if s.get("completion_status") == "waiting_for_user" else "progress", [END, "progress"])
++        builder.add_node("progress", self.control_progress)
++        phases = ["direct", "frame", "react", "planner", "executor", "replanner", "report"]
++        def dispatch(state):
++            if phase(state) == "replanner" and state.get("replans", 0) >= self.max_replans:
++                return "progress"
++            return phase(state)
++
++        builder.add_conditional_edges("progress", dispatch, [*phases, "progress"])
++        for name in phases:
++            builder.add_node(name, partial(self.agent_node, phase=name))
++            builder.add_conditional_edges(name, after_model, ["progress", "tools", END])
++        builder.add_node("tools", self.execute_node)
++        builder.add_conditional_edges("tools", self.route_after_tools, {
++            "agent": "progress", "partial": "partial", "use_evidence": "use_evidence",
++            "infrastructure_failure": "infrastructure_failure"})
++        builder.add_node("partial", lambda s: self.partial_result(s, s["completion_status"]))
++        builder.add_node("use_evidence", lambda s: {"index_unavailable": True, "completion_status": "running"})
++        builder.add_edge("use_evidence", "progress")
++        builder.add_node("infrastructure_failure", self.infrastructure_failure)
++        builder.add_edge("infrastructure_failure", END)
++        builder.add_edge("partial", END)
++        return builder.compile(checkpointer=self.checkpointer)
++
+     def build_graph(self):
+ 
+         builder = StateGraph(
+             ToolAgentState
+         )
+ 
++        if self.execution_mode == "E":
++            return self.build_execution_graph(builder)
++
+         builder.add_node(
+             "agent",
+             self.agent_node
+@@ -1632,7 +1739,7 @@ class DynamicToolAgent:
+             "configurable": {
+                 "thread_id": self.thread_id
+             },
+-            "recursion_limit": 2 * self.max_llm + 5
++            "recursion_limit": 4 * self.max_llm + 12
+         }
+ 
+         task_id = (
+@@ -1640,6 +1747,7 @@ class DynamicToolAgent:
+                 query=user_input,
+ 
+                 metadata={
++                    "execution_mode": self.execution_mode,
+                     "tool_binding_mode":self.binding_mode.value,
+                     "enable_retrieval": (
+                         self.enable_retrieval
+diff --git a/agent/frame_fallback.py b/agent/frame_fallback.py
+index c69c361..23e81fa 100644
+--- a/agent/frame_fallback.py
++++ b/agent/frame_fallback.py
+@@ -8,14 +8,18 @@ from agent.state_manager import parse_tool_result
+ from agent.task_control import REFERENCE
+ 
+ 
+-def fallback_frame_step(state):
+-    """Format a single out-of-range frame request from versioned tool evidence."""
+-    query = REFERENCE.sub("", state.get("current_query", "")).strip()
+-    request = re.fullmatch(
++def frame_request(query):
++    query = REFERENCE.sub("", query).strip()
++    return re.fullmatch(
+         r"(?:请(?:问|描述|查看)?\s*)?(?:这个视频|视频)?\s*第?\s*(\d+(?:\.\d+)?)\s*秒"
+         r"(?:钟)?(?:处|时)?(?:的)?(?:画面|场景|截图)(?:中)?(?:是什么|有什么|是什么样的|内容)?[？?。！!\s]*",
+         query,
+     )
++
++
++def fallback_frame_step(state):
++    """Format a single out-of-range frame request from versioned tool evidence."""
++    request = frame_request(state.get("current_query", ""))
+     if not request:
+         return None
+     record = state.get("video_records", {}).get(state.get("active_video"), {})
+diff --git a/agent/frame_handoff.py b/agent/frame_handoff.py
+index 3580662..d1db97a 100644
+--- a/agent/frame_handoff.py
++++ b/agent/frame_handoff.py
+@@ -21,6 +21,11 @@ def verified_inputs(messages):
+         result = parse_tool_result(message.content) or {}
+         if message.name == "search_video":
+             rows = result.get("results", [])
++        elif message.name == "retrieve_video_frames":
++            for row in result.get("candidates", []):
++                if row.get("image_path") and row.get("seconds") is not None:
++                    frames.setdefault(row["image_path"], row["seconds"])
++            continue
+         elif message.name == "extract_frames":
+             rows = result.get("frames", [])
+         elif message.name == "extract_frame_at_timestamp":
+diff --git a/agent/subtask_plan.py b/agent/subtask_plan.py
+index a2d0f8f..c621e73 100644
+--- a/agent/subtask_plan.py
++++ b/agent/subtask_plan.py
+@@ -12,7 +12,7 @@ class Step(BaseModel):
+     id: TodoText
+     requirement: TodoText
+     acceptance: TodoText
+-    temporal: bool = Field(default=False, description="True when acceptance depends on identity, change or causal connections across time.")
++    temporal: bool = Field(default=False, description="True only for claims about continuity, transitions or causality across time. Use false for a timestamped frame or a descriptive comparison of independent snapshots.")
+ 
+ 
+ class Plan(BaseModel):
+@@ -57,8 +57,7 @@ class TemporalSupport(BaseModel):
+ def check_temporal_support(result, current, bank):
+     cited = {eid: bank[eid] for eid in result["evidence"]}
+     observations = observations_in_window(cited)
+-    times = {row["seconds"] for row in observations.values()}
+-    if not current.get("temporal") and len(times) < 2 and not result["temporal_support"]:
++    if not current.get("temporal") and not result["temporal_support"]:
+         return
+     support = result["temporal_support"]
+     if not support:
+@@ -81,8 +80,8 @@ def submit_subtask(task_id: str, outcome: Literal["supported", "partially_suppor
+ 
+ 
+ @tool
+-def revise_subtask(task_id: str, decision: Literal["retry", "defer"], reason: str, next_action: str = "", remaining_question: str = "") -> str:
+-    """Review the returned observations. Retry with a different action or defer with a reason. If the original question rests on an incorrect premise, replace it with the precise remaining_question."""
++def revise_subtask(task_id: str, decision: Literal["retry", "defer"], reason: str, next_action: str = "", remaining_question: str = "", revised_acceptance: str = "", revised_temporal: bool | None = None) -> str:
++    """Review the returned observations. Retry with a different action or defer with a reason. On retry, correct a mistaken criterion with revised_acceptance and revised_temporal while preserving the original deliverable. Reuse verified evidence if it meets the corrected criterion."""
+     return "Revision requested"
+ 
+ 
+@@ -136,8 +135,19 @@ def transition(name, args, plan, active, bank):
+         raise ValueError("A revision needs a recorded blocker and reason")
+     if revision["decision"] == "retry":
+         action = revision["next_action"].strip()
+-        if not action or action == current.get("next_action"):
++        criterion = revision["revised_acceptance"].strip()
++        corrected = bool(criterion and (criterion != current["acceptance"] or
++                         revision["revised_temporal"] not in (None, current.get("temporal", False))))
++        if revision["revised_temporal"] is not None and not criterion:
++            raise ValueError("Describe the revised acceptance criterion")
++        if not action or (action == current.get("next_action") and not corrected):
+             raise ValueError("Specify a different next action")
++        if corrected:
++            revision["previous_acceptance"] = current["acceptance"]
++            revision["previous_temporal"] = current.get("temporal", False)
++            current.update(acceptance=criterion, open_question="")
++            if revision["revised_temporal"] is not None:
++                current["temporal"] = revision["revised_temporal"]
+         current.update(status="pending", next_action=action)
+     else:
+         current["status"] = "deferred"
+diff --git a/agent/task_control.py b/agent/task_control.py
+index 50924f0..04fdb2d 100644
+--- a/agent/task_control.py
++++ b/agent/task_control.py
+@@ -8,7 +8,7 @@ EXT = r"\.(?:mp4|mov|avi|mkv|webm)"
+ REFERENCE = re.compile(r"""(?:[^\s"'，。？！,?!]+[ ]+)*[^\s"'，。？！,?!]+""" + EXT, re.I)
+ SHORT_NUMERIC_FORMAT = re.compile(r"(?:请)?(?:仅|只)(?:需)?(?:回答|输出|返回|给出)(?:数字|数值)(?:和单位|及单位|与单位)?[。.!！]?$")
+ FIELDS = {
+-    "duration_seconds": r"时长|多久|多长时间|duration|how long",
++    "duration_seconds": r"时长|多久|多长(?:时间)?|duration|how long",
+     "fps": r"帧率|fps|frame rate",
+     "resolution": r"分辨率|resolution",
+     "frame_count": r"总帧数|多少帧|frame count|how many frames",
+@@ -26,6 +26,16 @@ def metadata_fields(text):
+     return fields if not remainder else []
+ 
+ 
++def needs_plan(query):
++    """Route multi-deliverable requests and work that spans events or stages."""
++    return bool(re.search(
++        r"交付项|分步骤|制定计划|分别|对比|比较|先.{1,100}(?:再|然后)|并(?:且|统计|说明|分析|描述|给出)"
++        r"|逐(?:项|段|帧)|全片|全过程|时间线|因果|变化过程|深入分析|综合分析|总结.{0,8}(?:剧情|视频)"
++        r"|\b(?:step.by.step|compare|timeline|throughout|both|and then|comprehensive)\b"
++        r"|\band\s+(?:the\s+)?(?:duration|identify|compare|describe|explain|report|count)\b",
++        query, re.I))
++
++
+ def resolve(text, active="", records=()):
+     match = REFERENCE.search(text)
+     if not match:
+@@ -34,6 +44,10 @@ def resolve(text, active="", records=()):
+             return "", ""
+     else:
+         name = re.sub(r"^(?:就是|文件名是|文件是)\s*", "", match.group().strip())
++        # A prose prefix may precede a project-relative path containing spaces.
++        rooted = re.search(r"(?:^|\s)(data/videos/.+)$", name)
++        if rooted:
++            name = rooted[1]
+     path = Path(name)
+     if path.parts[:2] == ("data", "videos"):
+         path = PROJECT_ROOT / path
+diff --git a/agent/tool_state.py b/agent/tool_state.py
+index 0147947..8aa4457 100644
+--- a/agent/tool_state.py
++++ b/agent/tool_state.py
+@@ -31,6 +31,7 @@ class ToolAgentState(MessagesState):
+     # Current Task
+     subtask_plan: list[dict]
+     active_task_id: str
++    allowed_tool_names: list[str]
+     subtask_calls: int
+     deliverables: list[str]
+     original_goal: str
+diff --git a/api/agent_service.py b/api/agent_service.py
+index b14c9c0..c735f81 100644
+--- a/api/agent_service.py
++++ b/api/agent_service.py
+@@ -10,9 +10,7 @@ from langchain_core.messages import (
+     AIMessage
+ )
+ 
+-from agent.dynamic_tool_agent import (
+-    DynamicToolAgent
+-)
++from agent.deep_agent import VideoDeepAgent
+ 
+ 
+ class SessionNotFoundError(Exception):
+@@ -115,7 +113,7 @@ class AgentService:
+ 
+         # 如果内存中没有Agent，
+         # 从持久化Thread ID重新构造。
+-        agent = DynamicToolAgent(
++        agent = VideoDeepAgent(
+             tools=self.tools,
+             checkpointer=self.checkpointer,
+             thread_id=record["thread_id"],
+diff --git a/main_dynamic.py b/main_dynamic.py
+index 759b2d0..d142831 100644
+--- a/main_dynamic.py
++++ b/main_dynamic.py
+@@ -4,7 +4,7 @@ import asyncio
+ from langgraph.errors import GraphRecursionError
+ 
+ from clients.mcp_connection_manager import MCPConnectionManager
+-from agent.dynamic_tool_agent import DynamicToolAgent
++from agent.deep_agent import VideoDeepAgent
+ 
+ 
+ async def main():
+@@ -12,11 +12,11 @@ async def main():
+     manager = MCPConnectionManager()
+     tools = await manager.start()
+     try:
+-        agent = DynamicToolAgent(tools, mcp_manager=manager)
++        agent = VideoDeepAgent(tools, mcp_manager=manager)
+ 
+         print("=" * 60)
+         print("Video Intelligence Agent v1.0")
+-        print("MCP + Dynamic Tool Retrieval + Context Engineering")
++        print("LangChain Deep Agents + MCP")
+         print("输入 exit 退出")
+         print("输入 reset 开启新会话；输入 /paste 后可粘贴多行任务，单独一行 /send 提交")
+         print("=" * 60)
+@@ -64,14 +64,10 @@ async def main():
+ 
+                 print("[Error] Recursion limit")
+ 
+-                agent.reset()
+-
+             except Exception as exc:
+ 
+                 print(f"[Error] {exc}")
+ 
+-                agent.reset()
+-
+     finally:
+         await manager.close()
+ 
+diff --git a/mcp_servers/vision_server.py b/mcp_servers/vision_server.py
+index cea1b16..e3d984d 100644
+--- a/mcp_servers/vision_server.py
++++ b/mcp_servers/vision_server.py
+@@ -115,56 +115,35 @@ def extract_frame_at_timestamp(
+ 
+ 
+ @mcp.tool()
+-def visual_question_answer(
+-    image_paths: list[str],
+-    timestamps: list[float],
+-    question: str
++def retrieve_video_frames(
++    video_path: str,
++    query: str,
++    start_seconds: float = 0.0,
++    end_seconds: float | None = None,
+ ) -> dict:
+-    """
+-    Open-ended visual understanding and verification of colors, shapes, attributes, scenes and semantic concepts.
+-
+-    Uses a multimodal large language model to answer
+-    natural-language questions about one or multiple images.
+-
+-    Suitable for:
+-    - Visual verification of text-described concepts.
+-    - Color, shape and appearance analysis.
+-    - Scene understanding and spatial relationships.
+-    - Comparing visual content across multiple frames.
+-    - Recognizing concepts outside fixed detection categories.
+-
+-    Args:
+-        image_paths: Paths of images to analyze.
+-        timestamps: Actual timestamps corresponding to images.
+-        question: Natural-language visual question.
+-
+-    Supports up to 8 images in one request.
+-
+-    Image paths and timestamps must correspond in order.
++    """Rank candidate frames for a query by scanning a video or a time window.
+ 
+-    Returns structured per-frame visual observations,
+-    an overall summary, evidence coverage statistics,
+-    missing frame IDs and model usage statistics.
++    Use for one-off visual searches. Returns candidate image paths, source
++    timestamps (seconds), and selection cues for subsequent verification.
++    For repeated queries on an existing CLIP index, use search_video.
++    """
++    from tools.video_overview import inspect_window
+ 
+-    Observation statuses:
+-    - answered: the model provided a definite answer.
+-    - uncertain: available visual evidence is insufficient.
++    return inspect_window(video_path, query, start_seconds, end_seconds)
+ 
+-    The input_count field is the number of supplied images.
+-    The answered_count field is the number of definite
+-    per-frame answers.
+ 
+-    Missing or uncertain observations are not confirmed
+-    negative results.
++@mcp.tool()
++def visual_question_answer(
++    image_paths: list[str],
++    timestamps: list[float],
++    question: str,
++) -> dict:
++    """Verify a visual question against up to eight supplied images.
+ 
+-    Limitations:
+-    - Visual answers may contain estimation or reasoning errors.
+-    - Does not guarantee precise detector-generated bounding boxes.
+-    - Object counts may be approximate.
+-    - Conclusions apply only to the provided images.
+-    - Sparse observations cannot establish continuous temporal behavior.
++    Pass the image paths and corresponding actual timestamps in matching order
++    from frame extraction or retrieval. Returns per-image observations with
++    answered/uncertain status, evidence coverage, and a summary.
+     """
+-
+     from tools.vision_tools import (
+         visual_question_answer as _visual_question_answer
+     )
+diff --git a/models/__pycache__/vlm.cpython-311.pyc b/models/__pycache__/vlm.cpython-311.pyc
+index 826699bc331457a061044116f9cb97aa1940f7b4..e62edf2047e051dd37cae67837afc97ef25bcb45 100644
+GIT binary patch
+delta 2071
+zcmZ`)U2GFa5Wce=+i^ndI6n@*T^x!?2@a?!KW;EBO~PLwfrLD?g5=^`+Z)ce$KGAi
+zKq4cRssU9()ls2VJmjIGAo>7GA84iiJXUHS46;PzhpJVj_SJ|yRFx`q=1fv5m6dmH
+zcXnoW=9`)IkKJD$Z1{Z5nvewJ>-*$fVBP(OjedE+>GU58U6$Sss{UcABd|E_e_!6%
+z(Iq&yx)j^us<y+*8(pJJrTon-)vd0@zXOTD&RVeJh50lpOVS6@4QXD=$f|rfI4k!`
+zx8UF|%<7o)&UzP|^L5R8CDk+QQN1@kw?OGG%<7P(E7IiZZql>DpTrArIN#UB_JT}J
+zbt_4#Ppwh?YCsL%^r*G7Ui@Y~UxaS?z%I<{nDbqc7W{Z~WY#wsSYfMmYbEFB$Ofl1
+z(oisDCPCo!7Y6&8t`b2tI;H3qF}W?$lo*OmHS=|1<tP(GQzl?X6cDsnp2A8{P%*hS
+zMO88}gJLADXc`rX^lCtGZxCh^%%?*@K9+AtS!q@}6Q7d<s-((SJT5%Wc)d^dIQ5bB
+zbpX*vo)6o>F`u&#Z7JOGlzrBWLB)R1?~uh-{CLZr#LlwJL=1K&VnxU$(FWhYLOmKY
+ztu)UYsSDdj2adm`F-Tp)gy_=NST(3bkH*1QGX;wk;rG$fF(7|lk}8tiw53W4xLk_0
+zRlL&1ZTIX4>f_Ylqtsw==w$KK+0xM1!_;^wHD27U6q_dC_namwigjR6>;ZDeBi>k9
+z|MBT3IKDc-u0q1gesjjOXkN*}X4rKTfYeo{Di$S$s>dWFcpfn}0p*<FI@frXK@6Ql
+zxAPNJKoZhix0E#GFGs0mCP+UQAgc)AQ9+nK1vqfQAb05;=V(ZyiXc=sX?{YZpvSFh
+zhE)KC=~<hZxdMENVi+K)=xGY|U<jH4dnU`<ngun&ZBY7Gfbc0ir3NT~|5c+rgYry+
+z>!8%w6jN=0zv?1Izf6+B8pI+3cj1uaDfq6lf|>6m(>YF<NhYWXy-1klmf>_xu`oV8
+zOVN_XvN<@=xDFB~nWoA)Lg69`UMCS7)D<8AVCag)rocC9*@oE(E~PbF#XuoSC>L-)
+zO?9+7Obb{x#5Rb<33acqO`5R*cL;+DK=D~gkwIOXfqRS@GQ~`WfI?=dVCkv^InoOT
+zPr;Q!Cr5_|Pmqi8s%kv>&c!%W<H=o}@w83j$@m0hDFYV>nl4yib;V$YDxgl|b7$rf
+zWW+57Y(q$+3IJldHOwp1O#{4UTu+c*PIPXOEXJ!K$N;UPo72#y*ja*Wv>d?7fh3fD
+z5S!@mi595Tavjv9LAOH|;mUF-ue>{E@pDiu<skIGsQ~N(->Z&L*^l|xRfjjfTo6fA
+z4nT=9D3@~JnXEX1qBU;Ami-K>9S(!%Z3>mfb@x>40}&G+x^V)-ZRhfu|1|D}*b6%P
+zJyiV;NCDf|x7xm|jl8rWUhx9^338T^%m;o6hOaeTZCLQ%3l?Mh;P)_?ECrLrU~;Lk
+z<@)+k<K|N1j>nDNj~cs|qOI3ox!wMteQDFyiYL%GB3Hb@*lD>Uxil)Red%_r7}-_q
+zi|nd2)waG`sga_uJ(238p=BiV{>nNj()>6ae-w@{?EWluZ*!@=yVTxOYVUm*?kk1+
+zis55FM2o>=?vt^&DQtUNMK1*8zI!5tt2mMa&bQH@x<o&&4<R{<qz?#_A^>qUd*V29
+z@i`L%K%8Hjay8-vu1+?$hs7Ws;DanqBJWyr+kSBhx5G#<Rc;!^IIJM`T&3EWYUd3x
+z28@mdH;ZBf#ZDtR;w(3h`p@EW+!<=wBi~q@Z#m<UYn|U?2mPbSH=K^PO>)6G+%^)8
+z)(ik}&(Uqp&9;77b$)9*yd{Iu_!lc|B<=(1KJ39B@Wa+<O3XQfYri?bJ#wfb{Xc!;
+L@|Rz5>KgqAVk2PD
+
+delta 425
+zcmdnublQY(IWI340}xaQNM^T+Y~+(=V|1IW!{*Ks%%I7(xt6V!k&$<^Jcl0p=18#&
+zW^GNTTP!7&1*t{mKs~oOGjkKuQ{zjEa&9pLi6SMSpe9q11CT0moP1sKO!zIf;>zNZ
+z)Lf9hqWqlHTkOgCc_pcNCAU~gi&KlzXUznGo%Wdw0zj=SMWP^MIdW5ri-86g-{J;p
+z1zMI^Qd*RHiz_#=BEBR)J2kI(@+GMZj$3Sr1qG>jDU<D`l_$RxQJ7pNE$j=lAR|9B
+z8K{>XYD$qS$T?OZ!VhFRS8jevYEFDgX>LK0FHk^}uSgsu&Ia~O@hy(R($wOT%>29}
+z*U87E!`OVlIwvd1m@_tSj*^LGV&s^-L(YjYZIZkkWA0>m`H;!2@@|a5lh4R|a7Ta?
+mbApKM$?^&kjKz~J6!zLjGcj^~V8Bj(1dD&cAzLH`Gz$QF8-Bz9
+
+diff --git a/models/vlm.py b/models/vlm.py
+index 9234d1b..a210b07 100644
+--- a/models/vlm.py
++++ b/models/vlm.py
+@@ -128,6 +128,26 @@ class VLMClient:
+ 
+         return None
+ 
++    def select_panels(self, images, question):
++        """Find relevant source panels; their labels and times are resolved by the caller."""
++        content = [{"type": "image_url", "image_url": {"url": self.encode_image(i["image_path"])}}
++                   for i in images]
++        content.append({"type": "text", "text": question})
++        result = self.client.chat.completions.create(
++            model=self.model, temperature=0.1, max_tokens=650,
++            messages=[{"role":"system","content":
++                "Select candidate panels from these chronological, numbered contact sheets. "
++                "For character inventories choose clear ensemble shots and distinguishing appearances; "
++                "prefer simultaneous appearances over separate shots of similar individuals. "
++                "For events find the actual mechanism, who is beside it and what changes. "
++                "Flight alone is weak evidence: consider alternative setups, including earlier scenes. "
++                "Rank the clearest evidence of the initiating mechanism first for event questions. Select up to eight useful, diverse panels. Only copy visible numeric panel IDs. "
++                'Return JSON {"panels":[{"id":1,"cue":"brief directly visible feature"}]}. '
++                "These are leads for close inspection. Do not give a final answer."},
++                {"role":"user","content":content}],
++        )
++        return self.parse_response(result.choices[0].message.content) or {}
++
+     def analyze(self, images, question):
+ 
+         content = []
+diff --git a/requirements-api.txt b/requirements-api.txt
+index 3cbe21e..b891f27 100644
+--- a/requirements-api.txt
++++ b/requirements-api.txt
+@@ -2,4 +2,6 @@ fastapi
+ uvicorn[standard]
+ python-multipart
+ langgraph-checkpoint-sqlite==3.1.3
+-aiosqlite==0.22.1
+\ No newline at end of file
++aiosqlite==0.22.1
++deepagents==0.7.46
++av==16.1.0
+diff --git a/requirements.txt b/requirements.txt
+index e69de29..da1cb86 100644
+--- a/requirements.txt
++++ b/requirements.txt
+@@ -0,0 +1,28 @@
++aiosqlite==0.22.1
++anyio==4.16.0
++faiss-cpu==1.16.1
++fastapi==0.165.2
++langchain-core==1.9.1
++langchain-mcp-adapters==0.3.2
++langchain-openai==1.8.7
++langgraph==1.2.25
++langgraph-checkpoint==4.3.2
++langgraph-checkpoint-sqlite==3.1.3
++langgraph-prebuilt==1.1.3
++lap==0.5.14
++mcp==1.30.0
++numpy==2.4.6
++openai==3.65.0
++opencv-python==5.1.0.95
++pillow==13.0.0
++psutil==7.2.2
++python-dotenv==1.2.4
++python-multipart==0.0.34
++starlette==1.10.0
++torch==2.15.0+cpu
++torchvision==0.29.2+cpu
++transformers==4.57.6
++ultralytics==8.4.228
++uvicorn==0.55.0
++deepagents==0.7.46
++av==16.1.0
+diff --git a/tests/test_static_control.py b/tests/test_static_control.py
+index fcfa8c2..6d0fbf7 100644
+--- a/tests/test_static_control.py
++++ b/tests/test_static_control.py
+@@ -51,7 +51,7 @@ class ControlTests(unittest.IsolatedAsyncioTestCase):
+             if not path.stat().st_size:
+                 return json.dumps({"error":"empty resource"})
+             return json.dumps({"video_path":str(path.relative_to(PROJECT_ROOT)),
+-                               "fps":path.stat().st_size})
++                               "fps":path.stat().st_size, "duration_seconds":2.07})
+ 
+         @tool
+         def inspect_value(value: int) -> str:
+@@ -93,6 +93,17 @@ class ControlTests(unittest.IsolatedAsyncioTestCase):
+         self.assertFalse(self.model.bindings)
+         self.assertEqual((await self.state())["completion_status"], "completed")
+ 
++    async def test_duration_paraphrases_share_direct_metadata(self):
++        for question in ("有多长？", "这个视频的时长 是多长？"):
++            answer = await self.agent.run(self.path + question)
++            self.assertIn("2.07", answer)
++            state = await self.state()
++            self.assertEqual(state["task_mode"], "direct")
++            self.assertEqual(state["completion_status"], "completed")
++            self.assertFalse(state["needs_visual"])
++            self.assertEqual(state["llm_calls"], 0)
++        self.assertEqual(self.dispatch, [self.path])
++
+     async def test_failed_observation_and_changed_arguments(self):
+         self.model.replies = [call("inspect_value", {"value":i}, str(n)) for n,i in enumerate([-1,-1,2])]
+         self.model.replies.append(AIMessage(content="[PARTIAL] inspected one value; the other was invalid"))
+diff --git a/tests/test_subtask_plan.py b/tests/test_subtask_plan.py
+index 93301a7..a1d9b1b 100644
+--- a/tests/test_subtask_plan.py
++++ b/tests/test_subtask_plan.py
+@@ -9,6 +9,7 @@ from langchain_core.tools import tool
+ 
+ from agent.dynamic_tool_agent import DynamicToolAgent
+ from agent.subtask_plan import transition
++from agent.task_control import resolve
+ from observability.resource_tracker import ResourceTracker
+ 
+ 
+@@ -59,6 +60,36 @@ class SubtaskPlanTests(unittest.IsolatedAsyncioTestCase):
+         rows, _ = transition("submit_subtask", dict(result,temporal_support=dict(check,observed_detail="red tag")),plan,active,bank)
+         self.assertEqual(rows[0]["status"], "supported")
+ 
++    def test_corrected_snapshot_comparison_reuses_verified_observations(self):
++        bank = {key: dict(tool="visual_question_answer", status="answered", seconds=t)
++                for key, t in [("E1", 5), ("E2", 317)]}
++        step = dict(id="compare", requirement="Compare the two views",
++                    acceptance="Track their transition", temporal=True)
++        plan, active = transition("plan_subtasks", {"steps": [step]}, [], "", bank)
++        evidence = dict(task_id=active, finding="Sky and trees versus animals", evidence=list(bank))
++        plan, active = transition("submit_subtask", dict(evidence, outcome="partially_supported",
++                                  open_question="What happened between the observations?"), plan, active, bank)
++        plan, active = transition("revise_subtask", dict(task_id=active, decision="retry",
++                                  reason="The request concerns the two endpoints",
++                                  next_action="Compare the verified frames", revised_temporal=False,
++                                  revised_acceptance="Describe visible differences"), plan, active, bank)
++        plan, active = transition("submit_subtask", dict(evidence, outcome="supported"), plan, active, bank)
++        self.assertFalse(active)
++        self.assertEqual(plan[0]["requirement"], step["requirement"])
++        self.assertTrue(plan[0]["attempts"][1]["previous_temporal"])
++
++    def test_prose_before_rooted_video_path(self):
++        from pathlib import Path
++        with tempfile.TemporaryDirectory() as tmp:
++            root = Path(tmp)
++            videos = root / "data/videos"
++            videos.mkdir(parents=True)
++            (videos / "my clip.mp4").touch()
++            with patch("agent.task_control.PROJECT_ROOT", root), patch("agent.task_control.VIDEO_ROOT", videos):
++                self.assertEqual(resolve("请分析 data/videos/my clip.mp4，比较两个画面"),
++                                 ("data/videos/my clip.mp4", ""))
++                self.assertFalse(resolve("请分析 data/videos/../outside.mp4")[0])
++
+     def test_judge_quote_is_extracted_from_report(self):
+         from evaluation.score_adaptive import materialize_quote
+         lines = ["actual report wording"]
+@@ -97,6 +128,36 @@ class SubtaskPlanTests(unittest.IsolatedAsyncioTestCase):
+             agent = DynamicToolAgent([], tracker=ResourceTracker(directory))
+             self.assertEqual(await agent.run("hello"), "hello")
+ 
++    async def test_stalled_executor_defers_and_advances_without_retry_budget(self):
++        def call(name, args, identifier):
++            return AIMessage(content="", tool_calls=[dict(name=name, args=args, id=identifier)])
++
++        steps = [dict(id=key, requirement=key, acceptance="confirmed") for key in ("a", "b")]
++        replies = iter([
++            call("plan_subtasks", {"steps": steps}, "plan"),
++            call("write_todos", {"todos": []}, "outside_scope"),
++            call("submit_subtask", dict(task_id="b", outcome="blocked", finding="no evidence", evidence=[]), "blocked"),
++            AIMessage(content="Both findings remain unresolved."),
++        ])
++
++        class Model:
++            def bind_tools(self, tools, **kwargs):
++                return self
++
++            async def ainvoke(self, messages):
++                return next(replies)
++
++        with tempfile.TemporaryDirectory() as directory, patch.dict(
++            os.environ, AGENT_EXECUTION_MODE="E", AGENT_MAX_STALLED="1", AGENT_MAX_REPLANS="0"
++        ), patch("agent.dynamic_tool_agent.create_llm", return_value=Model()):
++            agent = DynamicToolAgent([], tracker=ResourceTracker(directory))
++            await agent.run("Investigate both requirements")
++            state = await agent.get_state()
++            self.assertEqual([row["status"] for row in state["subtask_plan"]], ["deferred", "deferred"])
++            self.assertEqual(state["llm_calls"], 4)
++            self.assertFalse(state["todos"])
++            self.assertEqual(state["completion_status"], "failed")
++
+     async def test_graph_blocks_defers_continues_and_isolates(self):
+         @tool
+         def get_video_info() -> str:
+diff --git a/tools/__pycache__/path_utils.cpython-311.pyc b/tools/__pycache__/path_utils.cpython-311.pyc
+index 5b801a67c4bd086336afe2ee6525e1fe2783f811..287270e3cc864279c41f6b11403f14736f04a85e 100644
+GIT binary patch
+literal 2935
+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
+
+delta 711
+zcmZ`%O=uHA6rP#gB%4jMrAZa5QsW_oc(6hXM(~GPQ>+KKwxNeTIHb%JQ@7bVyU9Ts
+zDkAE|LmBV~JQRhtA`-la;K7^Vt%9cop@&xVR>(o|<eU5;J^0|g@4flnFU+rl50lnL
+zGHD`^XSu<fac$K)bm})mPY^>4yU0;UT)apef)PQSaBUqU^cu7+Yr1?(`lYQ|Lkp4a
+zBhv=DE^?wwcVaxsBDWI={YyXL7(5Cc(L%hN%c3l{PM|wzTlSZv9FrM5!Q!0E>&(2T
+zJ3Vp;yGad_l{VFC@+Gd2I+1B|Jz6J~qk$>Ukx{))mWgbTDFs-|W_yElX9fV%_aAi^
+zFOwORi^u`}!b<f3Wc=8;|MSJ__s0)*KD^s`|7iEk)7|HrIa8>yVWRBQ(wy(P)qsaF
+z!NIHXFtSt<fgkovP1{!r<3&1c+r`kFoxD`A+r9;5g1e=lT;nwGfGfFGUJ$|)VGOwW
+zvdhE1;R%4NUNGTRE38H4G-0T*`cf&l5gMI&%vZZ)GP0?U98Yx~X|2q-M^&OY40JE3
+z{|SuzXf!B}ocU%Q+sd5&V&%VD`7I;Aok-uYo4})7G9;cK##E_Wo@*a!(AH9v3e`xF
+zf>#1x^r^_2y*5TKjupo*)0s)9AX4&{Ie1b{eTBpk0HHp`ALHzz$Eq$rFR~D-f8;m7
+c>}eR|ZTZ<;8BXK=wUIppusPa-|C(0Yzsqa61poj5
+
+diff --git a/tools/path_utils.py b/tools/path_utils.py
+index 82ef97e..daead6a 100644
+--- a/tools/path_utils.py
++++ b/tools/path_utils.py
+@@ -1,5 +1,6 @@
+ 
+ import os
++import re
+ from pathlib import Path
+ 
+ 
+@@ -29,6 +30,14 @@ def resolve_video_path(video_path: str) -> Path:
+         raise ValueError("视频路径不在允许的目录中")
+ 
+     if not resolved.is_file():
+-        raise FileNotFoundError("视频文件不存在")
++        def normalized(name):
++            return re.sub(r"[ _]+", "_", name.casefold())
++
++        matches = [p.resolve() for p in resolved.parent.iterdir()
++                   if normalized(p.name) == normalized(resolved.name)
++                   and p.resolve().is_relative_to(VIDEO_ROOT) and p.is_file()] if resolved.parent.is_dir() else []
++        if len(matches) != 1:
++            raise FileNotFoundError(f"需要唯一匹配的视频文件：{path.name}")
++        resolved = matches[0]
+ 
+     return resolved

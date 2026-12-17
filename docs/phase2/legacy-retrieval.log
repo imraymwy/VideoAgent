@@ -1,0 +1,207 @@
+Using a slow image processor as `use_fast` is unset and a slow processor was saved with this model. `use_fast=True` will be the default behavior in v4.52, even if the model was saved with a slow processor. This will result in minor differences in outputs. You'll still be able to use a slow processor with `use_fast=False`.
+
+[Index Info]
+{
+  "fps": 30.0,
+  "sampling_mode": "budget_full",
+  "requested_start_seconds": 0.0,
+  "requested_end_seconds": 2.066666666666667,
+  "planned_count": 22,
+  "truncated_by_limit": false,
+  "sampling_complete": true,
+  "failed_frame_indices": [],
+  "first_timestamp": 0.0,
+  "last_timestamp": 2.033,
+  "index_id": "traffic_73b3017e",
+  "video_path": "data/videos/traffic.mp4",
+  "source_size": 270967,
+  "source_mtime_ns": 1743847123000000000,
+  "interval_seconds": 0.1,
+  "embedding_dimension": 512,
+  "indexed_frames": 22,
+  "cache_hit": true
+}
+
+[Query] people walking
+{
+  "index_id": "traffic_73b3017e",
+  "video_path": "data/videos/traffic.mp4",
+  "query": "people walking",
+  "queries": [
+    "people walking"
+  ],
+  "diversity": 0.0,
+  "search_start_seconds": null,
+  "search_end_seconds": null,
+  "index_sampling_mode": "budget_full",
+  "index_first_timestamp": 0.0,
+  "index_last_timestamp": 2.033,
+  "index_truncated_by_limit": false,
+  "index_sampling_complete": true,
+  "indexed_frames": 22,
+  "retrieved_count": 3,
+  "results": [
+    {
+      "frame_index": 2,
+      "timestamp_seconds": 0.067,
+      "image_path": "outputs/frames/traffic_4cddc540/frame_000002.jpg",
+      "similarity": 0.29691290855407715,
+      "matched_query": "people walking",
+      "rank": 1
+    },
+    {
+      "frame_index": 52,
+      "timestamp_seconds": 1.733,
+      "image_path": "outputs/frames/traffic_4cddc540/frame_000052.jpg",
+      "similarity": 0.29360830783843994,
+      "matched_query": "people walking",
+      "rank": 2
+    },
+    {
+      "frame_index": 0,
+      "timestamp_seconds": 0.0,
+      "image_path": "outputs/frames/traffic_4cddc540/frame_000000.jpg",
+      "similarity": 0.29316744208335876,
+      "matched_query": "people walking",
+      "rank": 3
+    }
+  ]
+}
+
+[Query] a group of pedestrians
+{
+  "index_id": "traffic_73b3017e",
+  "video_path": "data/videos/traffic.mp4",
+  "query": "a group of pedestrians",
+  "queries": [
+    "a group of pedestrians"
+  ],
+  "diversity": 0.0,
+  "search_start_seconds": null,
+  "search_end_seconds": null,
+  "index_sampling_mode": "budget_full",
+  "index_first_timestamp": 0.0,
+  "index_last_timestamp": 2.033,
+  "index_truncated_by_limit": false,
+  "index_sampling_complete": true,
+  "indexed_frames": 22,
+  "retrieved_count": 3,
+  "results": [
+    {
+      "frame_index": 2,
+      "timestamp_seconds": 0.067,
+      "image_path": "outputs/frames/traffic_4cddc540/frame_000002.jpg",
+      "similarity": 0.3001295328140259,
+      "matched_query": "a group of pedestrians",
+      "rank": 1
+    },
+    {
+      "frame_index": 0,
+      "timestamp_seconds": 0.0,
+      "image_path": "outputs/frames/traffic_4cddc540/frame_000000.jpg",
+      "similarity": 0.29839032888412476,
+      "matched_query": "a group of pedestrians",
+      "rank": 2
+    },
+    {
+      "frame_index": 34,
+      "timestamp_seconds": 1.133,
+      "image_path": "outputs/frames/traffic_4cddc540/frame_000034.jpg",
+      "similarity": 0.2955630123615265,
+      "matched_query": "a group of pedestrians",
+      "rank": 3
+    }
+  ]
+}
+
+[Query] a green rectangle
+{
+  "index_id": "traffic_73b3017e",
+  "video_path": "data/videos/traffic.mp4",
+  "query": "a green rectangle",
+  "queries": [
+    "a green rectangle"
+  ],
+  "diversity": 0.0,
+  "search_start_seconds": null,
+  "search_end_seconds": null,
+  "index_sampling_mode": "budget_full",
+  "index_first_timestamp": 0.0,
+  "index_last_timestamp": 2.033,
+  "index_truncated_by_limit": false,
+  "index_sampling_complete": true,
+  "indexed_frames": 22,
+  "retrieved_count": 3,
+  "results": [
+    {
+      "frame_index": 49,
+      "timestamp_seconds": 1.633,
+      "image_path": "outputs/frames/traffic_4cddc540/frame_000049.jpg",
+      "similarity": 0.22588911652565002,
+      "matched_query": "a green rectangle",
+      "rank": 1
+    },
+    {
+      "frame_index": 46,
+      "timestamp_seconds": 1.533,
+      "image_path": "outputs/frames/traffic_4cddc540/frame_000046.jpg",
+      "similarity": 0.22520402073860168,
+      "matched_query": "a green rectangle",
+      "rank": 2
+    },
+    {
+      "frame_index": 52,
+      "timestamp_seconds": 1.733,
+      "image_path": "outputs/frames/traffic_4cddc540/frame_000052.jpg",
+      "similarity": 0.2248990535736084,
+      "matched_query": "a green rectangle",
+      "rank": 3
+    }
+  ]
+}
+
+[Query] a red car
+{
+  "index_id": "traffic_73b3017e",
+  "video_path": "data/videos/traffic.mp4",
+  "query": "a red car",
+  "queries": [
+    "a red car"
+  ],
+  "diversity": 0.0,
+  "search_start_seconds": null,
+  "search_end_seconds": null,
+  "index_sampling_mode": "budget_full",
+  "index_first_timestamp": 0.0,
+  "index_last_timestamp": 2.033,
+  "index_truncated_by_limit": false,
+  "index_sampling_complete": true,
+  "indexed_frames": 22,
+  "retrieved_count": 3,
+  "results": [
+    {
+      "frame_index": 49,
+      "timestamp_seconds": 1.633,
+      "image_path": "outputs/frames/traffic_4cddc540/frame_000049.jpg",
+      "similarity": 0.20658458769321442,
+      "matched_query": "a red car",
+      "rank": 1
+    },
+    {
+      "frame_index": 52,
+      "timestamp_seconds": 1.733,
+      "image_path": "outputs/frames/traffic_4cddc540/frame_000052.jpg",
+      "similarity": 0.20419788360595703,
+      "matched_query": "a red car",
+      "rank": 2
+    },
+    {
+      "frame_index": 43,
+      "timestamp_seconds": 1.433,
+      "image_path": "outputs/frames/traffic_4cddc540/frame_000043.jpg",
+      "similarity": 0.20327386260032654,
+      "matched_query": "a red car",
+      "rank": 3
+    }
+  ]
+}

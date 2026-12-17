@@ -1,0 +1,44 @@
+test_merge_refine_and_reuse (tests.test_phase3_exploration.ExplorationTests.test_merge_refine_and_reuse) ... ok
+test_temporal_bounds (tests.test_phase3_exploration.ExplorationTests.test_temporal_bounds) ... ok
+test_uncertain_native (tests.test_phase3_exploration.ExplorationTests.test_uncertain_native) ... ok
+test_independent_tools_over_stdio (tests.test_phase3_exploration.MCPExplorationTest.test_independent_tools_over_stdio) ... Executing <Task pending name='Task-2' coro=<MCPExplorationTest.test_independent_tools_over_stdio() running at /root/autodl-tmp/VideoAgent/tests/test_phase3_exploration.py:61> wait_for=<Future pending cb=[Task.task_wakeup()] created at /root/miniconda3/envs/videoagent/lib/python3.11/asyncio/base_events.py:428> cb=[_run_until_complete_cb() at /root/miniconda3/envs/videoagent/lib/python3.11/asyncio/base_events.py:181] created at /root/miniconda3/envs/videoagent/lib/python3.11/asyncio/runners.py:100> took 4.221 seconds
+Processing request of type ListToolsRequest
+Processing request of type CallToolRequest
+Loading faiss with AVX512-SPR support.
+Could not load library with AVX512-SPR support due to:
+ModuleNotFoundError("No module named 'faiss.swigfaiss_avx512_spr'")
+Loading faiss with AVX512 support.
+Could not load library with AVX512 support due to:
+ModuleNotFoundError("No module named 'faiss.swigfaiss_avx512'")
+Loading faiss with AVX2 support.
+Could not load library with AVX2 support due to:
+ModuleNotFoundError("No module named 'faiss.swigfaiss_avx2'")
+Loading faiss.
+Successfully loaded faiss.
+Processing request of type CallToolRequest
+ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 9.229s
+
+OK
+
+[MCP] Server connected
+[MCP Tool] get_video_info
+[MCP Tool] extract_frames
+[MCP Tool] extract_frame_at_timestamp
+[MCP Tool] retrieve_video_frames
+[MCP Tool] visual_question_answer
+[MCP Tool] detect_objects
+[MCP Tool] track_objects
+[MCP Tool] read_detection_details
+[MCP Tool] build_video_index
+[MCP Tool] search_video
+[MCP Tool] crop_image
+[MCP Tool] extract_video_clip
+[MCP Tool] video_question_answer
+[MCP Tool] build_segment_index
+[MCP Tool] search_segments
+[MCP Tool] begin_exploration
+[MCP Tool] subdivide_interval
+[MCP Tool] observe_interval

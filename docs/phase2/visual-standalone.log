@@ -1,0 +1,9 @@
+Using a slow image processor as `use_fast` is unset and a slow processor was saved with this model. `use_fast=True` will be the default behavior in v4.52, even if the model was saved with a slow processor. This will result in minor differences in outputs. You'll still be able to use a slow processor with `use_fast=False`.
+{"query": "A large rabbit near a flower with a butterfly, and an apple hitting the butterfly", "windows": [[90, 100], [110, 120], [80, 90], [130, 140], [470, 480]], "top1_iou": 0.0}
+{"query": "Small animals behind a large rabbit trying to catch a butterfly", "windows": [[80, 90], [110, 120], [90, 100], [490, 500], [70, 80]], "top1_iou": 0.0}
+{"query": "Three small animals hiding behind a rock while a large rabbit shoots arrows", "windows": [[150, 160], [180, 190], [310, 320], [350, 360], [160, 170]], "top1_iou": 0.0}
+{"query": "A chinchilla eating a hazelnut and avoiding a trap", "windows": [[350, 360], [360, 370], [340, 350], [260, 270], [180, 190]], "top1_iou": 0.5882352941176471}
+{"query": "A flying squirrel gliding from one tree branch to another", "windows": [[150, 160], [440, 450], [100, 110], [140, 150], [390, 400]], "top1_iou": 0.0}
+{"query": "A flying squirrel near a wooden spiked fence climbing onto a tree branch", "windows": [[450, 460], [150, 160], [440, 450], [480, 490], [390, 400]], "top1_iou": 0.5454545454545454}
+{"query": "Rolling movie credits with a squirrel", "windows": [[500, 510], [520, 530], [580, 590], [570, 580], [540, 550]], "top1_iou": 0.5}
+{"query": "White movie credits on a black background", "windows": [[590, 600], [560, 570], [540, 550], [510, 520], [550, 560]], "top1_iou": 0.0}

@@ -27,5 +27,7 @@ evaluation/runs/
 !frontend/nginx.conf
 !frontend/.dockerignore
 
-docs
+# docs
 evaluation
+*.sha256
+*.lock

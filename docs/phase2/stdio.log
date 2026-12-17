@@ -1,0 +1,25 @@
+Processing request of type ListToolsRequest
+Processing request of type ListToolsRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type ListToolsRequest
+
+[MCP] Server connected
+[MCP Tool] get_video_info
+[MCP Tool] extract_frames
+[MCP Tool] extract_frame_at_timestamp
+[MCP Tool] retrieve_video_frames
+[MCP Tool] visual_question_answer
+[MCP Tool] detect_objects
+[MCP Tool] track_objects
+[MCP Tool] read_detection_details
+[MCP Tool] build_video_index
+[MCP Tool] search_video
+[MCP Tool] crop_image
+[MCP Tool] extract_video_clip
+[MCP Tool] video_question_answer
+[MCP Tool] build_segment_index
+[MCP Tool] search_segments
+health: {'status': 'healthy', 'connected': True, 'generation': 1, 'last_verified': 1797395387.2095604, 'last_error': None, 'busy': True}
+[{'type': 'text', 'text': '{\n  "video_path": "data/videos/test.mp4",\n  "fps": 25.0,\n  "frame_count": 250,\n  "width": 640,\n  "height": 480,\n  "duration_seconds": 10.0\n}', 'id': 'lc_9251cf0f-c7db-4627-927b-04d2db9de349'}]
+[{'type': 'text', 'text': '{\n  "total_objects": 18,\n  "offset": 0,\n  "returned_count": 5,\n  "detections": [\n    {\n      "class": "person",\n      "confidence": 0.8192,\n      "bbox": [\n        369.09,\n        266.02,\n        400.95,\n        330.69\n      ]\n    },\n    {\n      "class": "person",\n      "confidence": 0.7218,\n      "bbox": [\n        595.03,\n        196.38,\n        631.29,\n        257.96\n      ]\n    },\n    {\n      "class": "person",\n      "confidence": 0.7139,\n      "bbox": [\n        77.4,\n        172.18,\n        101.94,\n        233.95\n      ]\n    },\n    {\n      "class": "person",\n      "confidence": 0.7039,\n      "bbox": [\n        25.24,\n        275.13,\n        61.61,\n        332.94\n      ]\n    },\n    {\n      "class": "person",\n      "confidence": 0.6745,\n      "bbox": [\n        437.12,\n        235.41,\n        472.4,\n        291.88\n      ]\n    }\n  ],\n  "has_more": true\n}', 'id': 'lc_cc70584c-4d5a-4dd2-8262-701a3ba552cf'}]

@@ -1,0 +1,237 @@
+{
+  "schema_version": "1.0",
+  "session_id": "cc097afebff646b7a0bc4327cb4c1b80",
+  "task_id": "task_0001",
+  "query": "data/videos/big_buck_bunny.mp4 谁被弹弓弹飞了？请核实发射前后画面，给出可复核的时间戳。",
+  "started_at": "2026-12-15T15:04:37.620979+00:00",
+  "metadata": {
+    "execution_mode": "deepagents",
+    "registered_tool_count": 10
+  },
+  "events": [
+    {
+      "event_id": 1,
+      "event_type": "tool",
+      "timestamp": "2026-12-15T15:05:04.153974+00:00",
+      "task_elapsed_seconds": 26.533037,
+      "tool_name": "visual_question_answer",
+      "tool_call_id": "fc522313988242a3b55c1f61f6d4091e",
+      "kind": "business",
+      "status": "success",
+      "executed": true,
+      "latency_seconds": 26.51964335143566,
+      "error_type": null,
+      "mcp_recovery": {
+        "generation": 1,
+        "reconnected": false,
+        "retried": false
+      }
+    },
+    {
+      "event_id": 2,
+      "event_type": "tool",
+      "timestamp": "2026-12-15T15:05:15.707380+00:00",
+      "task_elapsed_seconds": 38.08643,
+      "tool_name": "extract_frames",
+      "tool_call_id": "5c52047a00614b2ebf4e28d20e3778e1",
+      "kind": "business",
+      "status": "success",
+      "executed": true,
+      "latency_seconds": 11.552918180823326,
+      "error_type": null,
+      "mcp_recovery": {
+        "generation": 1,
+        "reconnected": false,
+        "retried": false
+      }
+    },
+    {
+      "event_id": 3,
+      "event_type": "tool",
+      "timestamp": "2026-12-15T15:05:39.633561+00:00",
+      "task_elapsed_seconds": 62.012614,
+      "tool_name": "visual_question_answer",
+      "tool_call_id": "023cbd85e5f54418a1d1843a81d1e567",
+      "kind": "business",
+      "status": "success",
+      "executed": true,
+      "latency_seconds": 23.925978615880013,
+      "error_type": null,
+      "mcp_recovery": {
+        "generation": 1,
+        "reconnected": false,
+        "retried": false
+      }
+    },
+    {
+      "event_id": 4,
+      "event_type": "controller",
+      "timestamp": "2026-12-15T15:05:42.923958+00:00",
+      "task_elapsed_seconds": 65.303015,
+      "status": "success",
+      "latency_seconds": 3.2141500115394592,
+      "usage": {
+        "input_tokens": 11405,
+        "output_tokens": 64,
+        "total_tokens": 11469,
+        "cached_tokens": 0,
+        "image_tokens": null,
+        "text_tokens": null
+      },
+      "generated_tool_calls": [
+        {
+          "tool_name": "extract_frames",
+          "tool_call_id": "call_25c40c8fe9bb45668dcdcf"
+        }
+      ]
+    },
+    {
+      "event_id": 5,
+      "event_type": "tool",
+      "timestamp": "2026-12-15T15:06:04.017921+00:00",
+      "task_elapsed_seconds": 86.396974,
+      "tool_name": "extract_frames",
+      "tool_call_id": "call_25c40c8fe9bb45668dcdcf",
+      "kind": "business",
+      "status": "success",
+      "executed": true,
+      "latency_seconds": 21.013767525553703,
+      "error_type": null,
+      "mcp_recovery": {
+        "generation": 1,
+        "reconnected": false,
+        "retried": false
+      }
+    },
+    {
+      "event_id": 6,
+      "event_type": "controller",
+      "timestamp": "2026-12-15T15:06:15.071226+00:00",
+      "task_elapsed_seconds": 97.450283,
+      "status": "success",
+      "latency_seconds": 11.03724990785122,
+      "usage": {
+        "input_tokens": 12191,
+        "output_tokens": 457,
+        "total_tokens": 12648,
+        "cached_tokens": 11392,
+        "image_tokens": null,
+        "text_tokens": null
+      },
+      "generated_tool_calls": [
+        {
+          "tool_name": "visual_question_answer",
+          "tool_call_id": "call_c2db6f8cd9b84e5c87022f"
+        }
+      ]
+    },
+    {
+      "event_id": 7,
+      "event_type": "tool",
+      "timestamp": "2026-12-15T15:06:36.908556+00:00",
+      "task_elapsed_seconds": 119.28762,
+      "tool_name": "visual_question_answer",
+      "tool_call_id": "call_c2db6f8cd9b84e5c87022f",
+      "kind": "business",
+      "status": "success",
+      "executed": true,
+      "latency_seconds": 21.79963283240795,
+      "error_type": null,
+      "mcp_recovery": {
+        "generation": 1,
+        "reconnected": false,
+        "retried": false
+      }
+    }
+  ],
+  "finished_at": "2026-12-15T15:06:37.629543+00:00",
+  "status": "failed",
+  "latency_seconds": 120.008608,
+  "answer": null,
+  "error": "TimeoutError",
+  "summary": {
+    "controller": {
+      "calls": 2,
+      "latency_seconds": 14.2514,
+      "timed_calls": 2,
+      "usage_reported_calls": 2,
+      "token_coverage": {
+        "input_tokens": 2,
+        "output_tokens": 2,
+        "total_tokens": 2,
+        "cached_tokens": 2,
+        "image_tokens": 0,
+        "text_tokens": 0
+      },
+      "input_tokens": 23596,
+      "output_tokens": 521,
+      "total_tokens": 24117,
+      "cached_tokens": 11392,
+      "image_tokens": null,
+      "text_tokens": null
+    },
+    "experts": {
+      "calls": 0,
+      "latency_seconds": 0.0,
+      "timed_calls": 0,
+      "usage_reported_calls": 0,
+      "token_coverage": {
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+        "cached_tokens": 0,
+        "image_tokens": 0,
+        "text_tokens": 0
+      },
+      "input_tokens": null,
+      "output_tokens": null,
+      "total_tokens": null,
+      "cached_tokens": null,
+      "image_tokens": null,
+      "text_tokens": null
+    },
+    "model_tokens_reported": 24117,
+    "model_usage_complete": true,
+    "tool_attempts": 5,
+    "business_tool_executions": 5,
+    "tool_batch_calls": 0,
+    "tool_batch_wall_seconds": 0,
+    "tool_statistics": {
+      "visual_question_answer": {
+        "attempts": 3,
+        "executions": 3,
+        "success": 3,
+        "partial": 0,
+        "failed": 0,
+        "rejected": 0,
+        "other": 0,
+        "timed_calls": 3,
+        "latency_seconds": 72.24525479972363
+      },
+      "extract_frames": {
+        "attempts": 2,
+        "executions": 2,
+        "success": 2,
+        "partial": 0,
+        "failed": 0,
+        "rejected": 0,
+        "other": 0,
+        "timed_calls": 2,
+        "latency_seconds": 32.56668570637703
+      }
+    },
+    "discovery": {
+      "search_calls": 0,
+      "exact_load_calls": 0,
+      "automatic_recoveries": 0,
+      "newly_loaded_tools": 0,
+      "latency_seconds": 0.0
+    },
+    "context": {
+      "schema_chars_total": 0,
+      "schema_bytes_total": 0,
+      "active_tools_peak": 0,
+      "injected_messages_total": 0
+    }
+  }
+}
