@@ -31,6 +31,9 @@ if __name__ == "__main__":
 
     operations = {"build_video_index": build_video_index, "search_video": search_video}
     try:
+        if sys.argv[1] in ("build_segment_index", "search_segments"):
+            from retrieval.segment_index import build_segment_index, search_segments
+            operations.update(build_segment_index=build_segment_index, search_segments=search_segments)
         result = operations[sys.argv[1]](**json.load(sys.stdin))
     except Exception as exc:
         result = {"status": "error", "error_type": "index_tool_error", "message": str(exc)}

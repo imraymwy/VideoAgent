@@ -26,3 +26,6 @@ evaluation/runs/
 !frontend/Dockerfile
 !frontend/nginx.conf
 !frontend/.dockerignore
+
+docs
+evaluation

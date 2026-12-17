@@ -51,7 +51,7 @@ class ControlTests(unittest.IsolatedAsyncioTestCase):
             if not path.stat().st_size:
                 return json.dumps({"error":"empty resource"})
             return json.dumps({"video_path":str(path.relative_to(PROJECT_ROOT)),
-                               "fps":path.stat().st_size})
+                               "fps":path.stat().st_size, "duration_seconds":2.07})
 
         @tool
         def inspect_value(value: int) -> str:
@@ -92,6 +92,17 @@ class ControlTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.dispatch), 3)
         self.assertFalse(self.model.bindings)
         self.assertEqual((await self.state())["completion_status"], "completed")
+
+    async def test_duration_paraphrases_share_direct_metadata(self):
+        for question in ("有多长？", "这个视频的时长 是多长？"):
+            answer = await self.agent.run(self.path + question)
+            self.assertIn("2.07", answer)
+            state = await self.state()
+            self.assertEqual(state["task_mode"], "direct")
+            self.assertEqual(state["completion_status"], "completed")
+            self.assertFalse(state["needs_visual"])
+            self.assertEqual(state["llm_calls"], 0)
+        self.assertEqual(self.dispatch, [self.path])
 
     async def test_failed_observation_and_changed_arguments(self):
         self.model.replies = [call("inspect_value", {"value":i}, str(n)) for n,i in enumerate([-1,-1,2])]

@@ -115,56 +115,35 @@ def extract_frame_at_timestamp(
 
 
 @mcp.tool()
+def retrieve_video_frames(
+    video_path: str,
+    query: str,
+    start_seconds: float = 0.0,
+    end_seconds: float | None = None,
+) -> dict:
+    """Rank candidate frames for a query by scanning a video or a time window.
+
+    Use for one-off visual searches. Returns candidate image paths, source
+    timestamps (seconds), and selection cues for subsequent verification.
+    For repeated queries on an existing CLIP index, use search_video.
+    """
+    from tools.video_overview import inspect_window
+
+    return inspect_window(video_path, query, start_seconds, end_seconds)
+
+
+@mcp.tool()
 def visual_question_answer(
     image_paths: list[str],
     timestamps: list[float],
-    question: str
+    question: str,
 ) -> dict:
+    """Verify a visual question against up to eight supplied images.
+
+    Pass the image paths and corresponding actual timestamps in matching order
+    from frame extraction or retrieval. Returns per-image observations with
+    answered/uncertain status, evidence coverage, and a summary.
     """
-    Open-ended visual understanding and verification of colors, shapes, attributes, scenes and semantic concepts.
-
-    Uses a multimodal large language model to answer
-    natural-language questions about one or multiple images.
-
-    Suitable for:
-    - Visual verification of text-described concepts.
-    - Color, shape and appearance analysis.
-    - Scene understanding and spatial relationships.
-    - Comparing visual content across multiple frames.
-    - Recognizing concepts outside fixed detection categories.
-
-    Args:
-        image_paths: Paths of images to analyze.
-        timestamps: Actual timestamps corresponding to images.
-        question: Natural-language visual question.
-
-    Supports up to 8 images in one request.
-
-    Image paths and timestamps must correspond in order.
-
-    Returns structured per-frame visual observations,
-    an overall summary, evidence coverage statistics,
-    missing frame IDs and model usage statistics.
-
-    Observation statuses:
-    - answered: the model provided a definite answer.
-    - uncertain: available visual evidence is insufficient.
-
-    The input_count field is the number of supplied images.
-    The answered_count field is the number of definite
-    per-frame answers.
-
-    Missing or uncertain observations are not confirmed
-    negative results.
-
-    Limitations:
-    - Visual answers may contain estimation or reasoning errors.
-    - Does not guarantee precise detector-generated bounding boxes.
-    - Object counts may be approximate.
-    - Conclusions apply only to the provided images.
-    - Sparse observations cannot establish continuous temporal behavior.
-    """
-
     from tools.vision_tools import (
         visual_question_answer as _visual_question_answer
     )
@@ -522,6 +501,87 @@ def crop_image(
         bbox=bbox,
         padding=padding
     )
+
+@mcp.tool()
+def extract_video_clip(video_path: str, start_seconds: float, end_seconds: float) -> dict:
+    """Extract a bounded silent MP4. Clip time zero maps to source_start_seconds."""
+    from tools.video_qa import extract_video_clip as extract
+    return extract(video_path, start_seconds, end_seconds)
+
+
+@mcp.tool()
+def video_question_answer(video_path: str, start_seconds: float, end_seconds: float, question: str) -> dict:
+    """Analyze a bounded source interval as native video. For unavailable video input use extract_frames then visual_question_answer."""
+    from tools.video_qa import video_question_answer as analyze
+    return analyze(video_path, start_seconds, end_seconds, question)
+
+
+@mcp.tool()
+async def build_segment_index(video_path: str, window_seconds: float = 10, interval_seconds: float = 2,
+                              max_frames: int = 300, mode: str = "hybrid", max_caption_segments: int = 8) -> dict:
+    """Build visual, text or hybrid source-time segments. Repeat partial builds to resume captions."""
+    from retrieval.index_worker import run_index_tool
+    return await run_index_tool("build_segment_index", video_path=video_path, window_seconds=window_seconds,
+                                interval_seconds=interval_seconds, max_frames=max_frames, mode=mode,
+                                max_caption_segments=max_caption_segments)
+
+
+@mcp.tool()
+async def search_segments(index_id: str, query: str, mode: str = "hybrid", top_k: int = 5) -> dict:
+    """Return candidate segments using visual, text or hybrid retrieval; candidates require verification."""
+    from retrieval.index_worker import run_index_tool
+    return await run_index_tool("search_segments", index_id=index_id, query=query, mode=mode, top_k=top_k)
+
+
+@mcp.tool()
+def begin_exploration(video_path: str, query: str, branches: list[dict], max_frames: int = 32,
+                      max_calls: int = 8) -> dict:
+    """Start a task with search_segments response objects (or [] for direct/global observation)."""
+    from tools.exploration import begin
+    return begin(video_path, query, branches, max_frames, max_calls)
+
+
+@mcp.tool()
+def subdivide_interval(start: float, end: float, count: int = 2) -> list:
+    """Divide a source interval into adjacent bounded local windows."""
+    from tools.exploration import subdivisions
+    return subdivisions(start, end, count)
+
+
+@mcp.tool()
+def observe_interval(task_id: str, start: float, end: float, interval: float = 1.,
+                     frames: int = 4, mode: str = "frames", refine: bool = False, reuse: bool = False) -> dict:
+    """Verify one global, candidate or local interval. Use refine for a relevant candidate child. Set reuse=true to accept an existing exact-condition observation. Leave false for independent verification."""
+    from tools.exploration import observe
+    return observe(task_id,start,end,interval,frames,mode,refine,reuse)
+
+
+@mcp.tool()
+def read_video_memory(video_path: str, reference: str, kind: str = "evidence",
+                      offset: int = 0, limit: int = 8000) -> dict:
+    """Read global metadata, a segment index, evidence or a JSON artifact by version-scoped reference. Pages use character offsets."""
+    import json
+    from memory.video import VideoMemory
+    from tools.exploration import identity
+    from tools.path_utils import resolve_video_path
+    if offset < 0 or not 1 <= limit <= 16000:
+        raise ValueError("Invalid page")
+    video = identity(resolve_video_path(video_path))
+    memory = VideoMemory()
+    if kind == "global":
+        record = memory.global_memory(video)
+    elif kind == "segments":
+        record = memory.segments(video,reference)
+    elif kind == "artifact":
+        record = memory.artifact(video,reference)
+    elif kind == "evidence":
+        record = memory.read(video,reference)
+    else:
+        raise ValueError("Unknown memory layer")
+    content = json.dumps(record,ensure_ascii=False)
+    return dict(video_id=video, reference=reference, offset=offset, total=len(content),
+                content=content[offset:offset+limit])
+
 
 if __name__ == "__main__":
     mcp.run(transport="stdio")

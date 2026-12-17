@@ -8,14 +8,18 @@ from agent.state_manager import parse_tool_result
 from agent.task_control import REFERENCE
 
 
-def fallback_frame_step(state):
-    """Format a single out-of-range frame request from versioned tool evidence."""
-    query = REFERENCE.sub("", state.get("current_query", "")).strip()
-    request = re.fullmatch(
+def frame_request(query):
+    query = REFERENCE.sub("", query).strip()
+    return re.fullmatch(
         r"(?:请(?:问|描述|查看)?\s*)?(?:这个视频|视频)?\s*第?\s*(\d+(?:\.\d+)?)\s*秒"
         r"(?:钟)?(?:处|时)?(?:的)?(?:画面|场景|截图)(?:中)?(?:是什么|有什么|是什么样的|内容)?[？?。！!\s]*",
         query,
     )
+
+
+def fallback_frame_step(state):
+    """Format a single out-of-range frame request from versioned tool evidence."""
+    request = frame_request(state.get("current_query", ""))
     if not request:
         return None
     record = state.get("video_records", {}).get(state.get("active_video"), {})

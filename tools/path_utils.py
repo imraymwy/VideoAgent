@@ -1,5 +1,6 @@
 
 import os
+import re
 from pathlib import Path
 
 
@@ -29,6 +30,14 @@ def resolve_video_path(video_path: str) -> Path:
         raise ValueError("视频路径不在允许的目录中")
 
     if not resolved.is_file():
-        raise FileNotFoundError("视频文件不存在")
+        def normalized(name):
+            return re.sub(r"[ _]+", "_", name.casefold())
+
+        matches = [p.resolve() for p in resolved.parent.iterdir()
+                   if normalized(p.name) == normalized(resolved.name)
+                   and p.resolve().is_relative_to(VIDEO_ROOT) and p.is_file()] if resolved.parent.is_dir() else []
+        if len(matches) != 1:
+            raise FileNotFoundError(f"需要唯一匹配的视频文件：{path.name}")
+        resolved = matches[0]
 
     return resolved

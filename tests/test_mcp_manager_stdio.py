@@ -9,7 +9,11 @@ async def main():
     await manager.start()
     try:
         print("health:", await manager.health())
-        assert len(manager.tools) == 10
+        names = {tool.name for tool in manager.tools}
+        assert {"get_video_info", "extract_frames", "extract_frame_at_timestamp", "retrieve_video_frames",
+                "visual_question_answer", "detect_objects", "track_objects", "read_detection_details",
+                "build_video_index", "search_video", "crop_image", "extract_video_clip",
+                "video_question_answer", "build_segment_index", "search_segments"} <= names
         msg = await manager.invoke({"name": "get_video_info", "id": "smoke-1",
                                     "args": {"video_path": "test.mp4"}})
         print(msg.content)

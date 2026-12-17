@@ -10,9 +10,7 @@ from langchain_core.messages import (
     AIMessage
 )
 
-from agent.dynamic_tool_agent import (
-    DynamicToolAgent
-)
+from agent.deep_agent import VideoDeepAgent
 
 
 class SessionNotFoundError(Exception):
@@ -115,7 +113,7 @@ class AgentService:
 
         # 如果内存中没有Agent，
         # 从持久化Thread ID重新构造。
-        agent = DynamicToolAgent(
+        agent = VideoDeepAgent(
             tools=self.tools,
             checkpointer=self.checkpointer,
             thread_id=record["thread_id"],
@@ -152,6 +150,12 @@ class AgentService:
                 session_id
             )
 
+            from memory.session import SessionMemory
+            from memory.video import VideoMemory
+            directory = SessionMemory(VideoMemory())
+            for child in directory.threads(record["thread_id"]):
+                await self.checkpointer.adelete_thread(child)
+            directory.forget(record["thread_id"])
             await self.checkpointer.adelete_thread(
                 record["thread_id"]
             )

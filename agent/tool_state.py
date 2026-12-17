@@ -31,6 +31,7 @@ class ToolAgentState(MessagesState):
     # Current Task
     subtask_plan: list[dict]
     active_task_id: str
+    allowed_tool_names: list[str]
     subtask_calls: int
     deliverables: list[str]
     original_goal: str

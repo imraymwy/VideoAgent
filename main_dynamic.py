@@ -4,7 +4,7 @@ import asyncio
 from langgraph.errors import GraphRecursionError
 
 from clients.mcp_connection_manager import MCPConnectionManager
-from agent.dynamic_tool_agent import DynamicToolAgent
+from agent.deep_agent import VideoDeepAgent
 
 
 async def main():
@@ -12,11 +12,11 @@ async def main():
     manager = MCPConnectionManager()
     tools = await manager.start()
     try:
-        agent = DynamicToolAgent(tools, mcp_manager=manager)
+        agent = VideoDeepAgent(tools, mcp_manager=manager)
 
         print("=" * 60)
         print("Video Intelligence Agent v1.0")
-        print("MCP + Dynamic Tool Retrieval + Context Engineering")
+        print("LangChain Deep Agents + MCP")
         print("输入 exit 退出")
         print("输入 reset 开启新会话；输入 /paste 后可粘贴多行任务，单独一行 /send 提交")
         print("=" * 60)
@@ -64,13 +64,9 @@ async def main():
 
                 print("[Error] Recursion limit")
 
-                agent.reset()
-
             except Exception as exc:
 
                 print(f"[Error] {exc}")
-
-                agent.reset()
 
     finally:
         await manager.close()

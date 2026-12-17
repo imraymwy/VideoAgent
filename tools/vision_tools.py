@@ -414,6 +414,7 @@ def visual_question_answer(
         ),
 
         "validation_errors": validation_errors,
+        "provider_response": result.get("answer"),
 
         # 保留原有 visual_answer 字段。
         # 只有完整通过校验时才提供整体结论。
@@ -424,6 +425,7 @@ def visual_question_answer(
         ),
 
         "model": result["model"],
+        "request_id": result.get("request_id"),
 
         "finish_reason": result.get(
             "finish_reason"

@@ -9,6 +9,7 @@ from langchain_core.tools import tool
 
 from agent.dynamic_tool_agent import DynamicToolAgent
 from agent.subtask_plan import transition
+from agent.task_control import resolve
 from observability.resource_tracker import ResourceTracker
 
 
@@ -59,6 +60,36 @@ class SubtaskPlanTests(unittest.IsolatedAsyncioTestCase):
         rows, _ = transition("submit_subtask", dict(result,temporal_support=dict(check,observed_detail="red tag")),plan,active,bank)
         self.assertEqual(rows[0]["status"], "supported")
 
+    def test_corrected_snapshot_comparison_reuses_verified_observations(self):
+        bank = {key: dict(tool="visual_question_answer", status="answered", seconds=t)
+                for key, t in [("E1", 5), ("E2", 317)]}
+        step = dict(id="compare", requirement="Compare the two views",
+                    acceptance="Track their transition", temporal=True)
+        plan, active = transition("plan_subtasks", {"steps": [step]}, [], "", bank)
+        evidence = dict(task_id=active, finding="Sky and trees versus animals", evidence=list(bank))
+        plan, active = transition("submit_subtask", dict(evidence, outcome="partially_supported",
+                                  open_question="What happened between the observations?"), plan, active, bank)
+        plan, active = transition("revise_subtask", dict(task_id=active, decision="retry",
+                                  reason="The request concerns the two endpoints",
+                                  next_action="Compare the verified frames", revised_temporal=False,
+                                  revised_acceptance="Describe visible differences"), plan, active, bank)
+        plan, active = transition("submit_subtask", dict(evidence, outcome="supported"), plan, active, bank)
+        self.assertFalse(active)
+        self.assertEqual(plan[0]["requirement"], step["requirement"])
+        self.assertTrue(plan[0]["attempts"][1]["previous_temporal"])
+
+    def test_prose_before_rooted_video_path(self):
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            videos = root / "data/videos"
+            videos.mkdir(parents=True)
+            (videos / "my clip.mp4").touch()
+            with patch("agent.task_control.PROJECT_ROOT", root), patch("agent.task_control.VIDEO_ROOT", videos):
+                self.assertEqual(resolve("请分析 data/videos/my clip.mp4，比较两个画面"),
+                                 ("data/videos/my clip.mp4", ""))
+                self.assertFalse(resolve("请分析 data/videos/../outside.mp4")[0])
+
     def test_judge_quote_is_extracted_from_report(self):
         from evaluation.score_adaptive import materialize_quote
         lines = ["actual report wording"]
@@ -96,6 +127,36 @@ class SubtaskPlanTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, AGENT_EXECUTION_MODE="E"), patch("agent.dynamic_tool_agent.create_llm",return_value=Model()):
             agent = DynamicToolAgent([], tracker=ResourceTracker(directory))
             self.assertEqual(await agent.run("hello"), "hello")
+
+    async def test_stalled_executor_defers_and_advances_without_retry_budget(self):
+        def call(name, args, identifier):
+            return AIMessage(content="", tool_calls=[dict(name=name, args=args, id=identifier)])
+
+        steps = [dict(id=key, requirement=key, acceptance="confirmed") for key in ("a", "b")]
+        replies = iter([
+            call("plan_subtasks", {"steps": steps}, "plan"),
+            call("write_todos", {"todos": []}, "outside_scope"),
+            call("submit_subtask", dict(task_id="b", outcome="blocked", finding="no evidence", evidence=[]), "blocked"),
+            AIMessage(content="Both findings remain unresolved."),
+        ])
+
+        class Model:
+            def bind_tools(self, tools, **kwargs):
+                return self
+
+            async def ainvoke(self, messages):
+                return next(replies)
+
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+            os.environ, AGENT_EXECUTION_MODE="E", AGENT_MAX_STALLED="1", AGENT_MAX_REPLANS="0"
+        ), patch("agent.dynamic_tool_agent.create_llm", return_value=Model()):
+            agent = DynamicToolAgent([], tracker=ResourceTracker(directory))
+            await agent.run("Investigate both requirements")
+            state = await agent.get_state()
+            self.assertEqual([row["status"] for row in state["subtask_plan"]], ["deferred", "deferred"])
+            self.assertEqual(state["llm_calls"], 4)
+            self.assertFalse(state["todos"])
+            self.assertEqual(state["completion_status"], "failed")
 
     async def test_graph_blocks_defers_continues_and_isolates(self):
         @tool

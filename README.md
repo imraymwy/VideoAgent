@@ -1,6 +1,6 @@
 # VideoAgent v2.0
 
-VideoAgent 是面向视频理解的多模态 Agent。LangGraph 控制器用 BM25 检索工具描述，按需加载工具并保存上下文与 checkpoint。MCP Owner Task 通过 stdio 管理同一后端容器中的视觉子进程。YOLO、CLIP 和 FAISS 在 CPU 上运行，语言和视觉问答通过 DashScope 的 OpenAI 兼容接口调用。
+VideoAgent 是面向视频理解的多模态 Agent。CLI（main_dynamic.py）和 FastAPI 使用 LangChain Deep Agents SDK，直接注册 MCP 服务发现的视频工具。SDK 提供规划、子代理和会话检查点。MCP Owner Task 通过 stdio 管理同一后端容器中的视觉子进程。YOLO、CLIP 和 FAISS 在 CPU 上运行，语言和视觉问答通过 DashScope 的 OpenAI 兼容接口调用。
 
 ## Docker 部署
 

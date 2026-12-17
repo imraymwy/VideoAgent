@@ -239,6 +239,7 @@ class ResourceTracker:
             "total_tokens": total_tokens,
             "cached_tokens": cached_tokens,
             "image_tokens": image_tokens,
+            "video_tokens": details.get("video_tokens"),
             "text_tokens": text_tokens
         }
 
@@ -251,6 +252,7 @@ class ResourceTracker:
             "total_tokens",
             "cached_tokens",
             "image_tokens",
+            "video_tokens",
             "text_tokens"
         ]
 

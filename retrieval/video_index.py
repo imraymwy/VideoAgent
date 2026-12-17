@@ -29,7 +29,8 @@ def build_video_index(
     max_frames: int = 100,
     start_seconds: float = 0.0,
     end_seconds: float | None = None,
-    sampling_mode: str = "budget_full"
+    sampling_mode: str = "budget_full",
+    *, source_digest: str | None = None
 ) -> dict:
 
     if not math.isfinite(interval_seconds):
@@ -54,6 +55,8 @@ def build_video_index(
                      interval=interval_seconds, budget=max_frames, start=start_seconds,
                      end=end_seconds, model=str(model), transformers=version("transformers"),
                      artifacts=[[p.name, p.stat().st_size, p.stat().st_mtime_ns] for p in artifacts])
+    if source_digest is not None:
+        signature["source_sha256"] = source_digest
     for manifest in INDEX_ROOT.glob("*/metadata.json"):
         try:
             cached = json.loads(manifest.read_text())

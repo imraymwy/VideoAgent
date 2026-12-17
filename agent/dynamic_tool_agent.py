@@ -4,14 +4,15 @@ import math
 import os
 import re
 import time
+from functools import partial
 from uuid import uuid4
 from enum import Enum
 from agent.subtask_plan import plan_subtasks, submit_subtask, revise_subtask, transition
-from agent.frame_fallback import fallback_frame_step
+from agent.frame_fallback import fallback_frame_step, frame_request
 from agent.frame_handoff import approved_paths, prepare_calls, verified_inputs
 from agent.goal_tracking import candidate_checks, reference_repeated_answers, annotate_evidence, save_note, collect_evidence, evidence_context, issues, read_original, reflect_goal, recall_evidence, validate_review, plan_followup, validate_followup
 from agent.observation_cache import cache_entry, request_key, valid as cache_valid
-from agent.task_control import SHORT_NUMERIC_FORMAT, REFERENCE, metadata_fields, resolve, version
+from agent.task_control import SHORT_NUMERIC_FORMAT, REFERENCE, metadata_fields, needs_plan, resolve, version
 from agent.state_manager import StateManager
 from agent.context_builder import ContextBuilder
 from langchain_core.messages import (
@@ -107,9 +108,9 @@ class DynamicToolAgent:
         self.max_seconds = float(os.getenv("AGENT_MAX_SECONDS", "900"))
         if min(self.max_llm, self.max_tools, self.max_seconds) <= 0 or not math.isfinite(self.max_seconds):
             raise ValueError("Execution budgets must be positive and finite")
-        self.execution_mode = os.getenv("AGENT_EXECUTION_MODE", "D").upper()
+        self.execution_mode = os.getenv("AGENT_EXECUTION_MODE", "E").upper()
         if self.execution_mode not in {"A","B","C","D","E"}:
-            raise ValueError("AGENT_EXECUTION_MODE must be A, B, C or D")
+            raise ValueError("AGENT_EXECUTION_MODE must be A, B, C, D or E")
         self.max_tokens = int(os.getenv("AGENT_MAX_TOKENS", "500000"))
         self.max_replans = int(os.getenv("AGENT_MAX_REPLANS", "4"))
         self.max_stalled = int(os.getenv("AGENT_MAX_STALLED", "5"))
@@ -262,7 +263,7 @@ class DynamicToolAgent:
 
     async def agent_node(
         self,
-        state: ToolAgentState
+        state: ToolAgentState, *, phase=None
     ):
 
         print("\n[Node] Agent")
@@ -274,15 +275,23 @@ class DynamicToolAgent:
         consumed = sum(state.get(k, 0) for k in ("input_tokens","output_tokens","expert_tokens"))
         if consumed >= self.max_tokens:
             return self.partial_result(state, "Token预算已达到")
-        fallback = fallback_frame_step(state)
+        if (phase == "planner" and state.get("active_video") and "get_video_info" in self.tool_map
+                and state.get("task_mode") == "plan" and not state.get("tool_calls")):
+            call = dict(id=str(uuid4()), name="get_video_info", args={"video_path": state["active_video"]})
+            names = list(dict.fromkeys([*state.get("selected_tool_names", []), "get_video_info"]))
+            return {"messages": [AIMessage(content="", tool_calls=[call])],
+                    "allowed_tool_names": ["get_video_info"], "selected_tool_names": names}
+        fallback = fallback_frame_step(state) if self.execution_mode != "E" or phase == "frame" else None
         if fallback:
+            if phase == "frame":
+                fallback["allowed_tool_names"] = state.get("selected_tool_names", [])
             return fallback
         layered = self.execution_mode == "E"
         plan = state.get("subtask_plan", [])
         active = state.get("active_task_id", "")
         current = next((s for s in plan if s["id"] == active), None)
         stalled = state.get("stalled_steps", 0) >= self.max_stalled
-        if stalled and not (layered and current and current["status"] == "pending"):
+        if stalled and (not layered or not current):
             return self.partial_result(state, "连续工具轮次无进展")
         bank = state.get("evidence_bank", {})
         goal = state.get("goal_review", {})
@@ -313,17 +322,17 @@ class DynamicToolAgent:
         forced = review_tool.name if reflection else write_todos.name if review else None
         if layered:
             active_tools = [t for t in active_tools if t.name != write_todos.name]
-            if not plan:
-                active_tools.append(plan_subtasks)
-                if len(visual) > 1:
+            if phase == "planner":
+                active_tools = [plan_subtasks]
+                if state.get("task_mode") == "plan":
                     forced = plan_subtasks.name
-            elif current and current["status"] in {"blocked", "partially_supported"}:
+            elif phase == "replanner":
                 active_tools, forced = [revise_subtask], revise_subtask.name
-            elif current:
+            elif phase == "executor":
                 active_tools.extend([submit_subtask, annotate_evidence, recall_evidence])
                 if stalled or state.get("subtask_calls", 0) >= self.max_stalled * 2:
                     forced = submit_subtask.name
-            else:
+            elif phase == "report":
                 active_tools, forced = [], None
 
         print(
@@ -371,13 +380,24 @@ class DynamicToolAgent:
         if state.get("grounding_retry"):
             prompt += "\nObtain a visual observation before answering. If inspection fails, report the limitation."
         if layered:
-            prompt = SYSTEM_PROMPT + (
-                "\n简单请求直接执行。复杂请求先用 plan_subtasks 按用户交付要求拆分，并给出验收条件。"
-                "只推进 active_task_id 指定的子任务，自行选择工具或复用已有证据。区分观察与推断；"
-                "部分验收条件已满足时提交 partially_supported：finding 写已确认部分，open_question 写仍缺什么。采样空白不能证明事件没有发生。若现有观察可同时支持不同解释，保留疑问并自主选择验证动作，或说明为何暂缓。完全受阻才用 blocked。"
-                "所有子任务处理后按原目标汇总正文，引用 [E编号]、时间戳和真实截图路径；保留未解决事项。"
-                "\nPlan and execution state: " + json.dumps({"active_task_id": active, "steps": plan}, ensure_ascii=False)
-            )
+            if phase == "react":
+                instruction = "直接解决当前请求。按需调用业务工具，取得充分证据后回答。"
+            elif phase == "frame":
+                instruction = "检查用户指定的单帧并依据观察回答。"
+            elif not plan:
+                instruction = "按原任务的交付要求制定有序子任务，每项写明验收条件。单帧观察和两个独立画面的对比均设 temporal=false。仅在用户要求验证连续过程、跨时身份或因果关系时设 true。相对时间使用已核实的时长计算；时长未知则保留相对位置。"
+            elif not current:
+                instruction = "按原目标汇总各项结果，引用证据编号、时间戳和真实截图路径，说明未解决事项。" + json.dumps(plan, ensure_ascii=False)
+            elif current["status"] == "pending":
+                instruction = "只处理当前子任务。用业务工具取得证据，通过 submit_subtask 提交验收结果。证据不足时提交已确认部分和剩余问题。" + json.dumps(current, ensure_ascii=False)
+            else:
+                instruction = "评估当前子任务的阻碍，决定更换动作重试还是暂缓并继续后续任务。" + json.dumps(current, ensure_ascii=False)
+            metadata = state.get("video_records", {}).get(state.get("active_video"), {})
+            duration = metadata.get("metadata", {}).get("duration_seconds")
+            if (duration and metadata.get("metadata_version") == state.get("resource_version")
+                    and isinstance(duration, (float, int)) and math.isfinite(duration)):
+                instruction += f"\n已核实视频时长 {duration} 秒，全片中点 {duration / 2:.3f} 秒。"
+            prompt = SYSTEM_PROMPT + "\n" + instruction
         if adaptive:
             prompt += ("\n围绕用户交付要求反思。识别跨帧身份冲突，单帧不能证明连续动作、因果、全片缺失或结局。"
                        "先用证据ID引用观察。存在核心缺口时用 reflect_goal 登记问题及新增任务，通过 focus_gap 指明下一步想回答的问题，自选合适工具验证；"
@@ -636,6 +656,11 @@ class DynamicToolAgent:
         if invalid_submission and not response.tool_calls:
             final = {"messages":[response], "completion_status":"subtask_continue",
                      "stalled_steps":state.get("stalled_steps",0)+1}
+        if layered and not plan and state.get("task_mode") == "plan" and not response.tool_calls:
+            final = {"messages": [response], "completion_status": "subtask_continue",
+                     "stalled_steps": state.get("stalled_steps", 0) + 1}
+        if layered:
+            final["allowed_tool_names"] = [tool.name for tool in active_tools]
         if layered and current:
             final["subtask_calls"] = state.get("subtask_calls", 0) + 1
         if final.get("completion_status") == "partial":
@@ -746,6 +771,9 @@ class DynamicToolAgent:
                 results.append(ToolMessage(content=stopped, tool_call_id=call["id"], name=name, status="error"))
                 continue
             admitted += 1
+            if self.execution_mode == "E" and state.get("task_mode") != "direct" and name not in state.get("allowed_tool_names", []):
+                results.append(ToolMessage(name=name, tool_call_id=call["id"], status="error", content="Tool unavailable in this phase."))
+                continue
             local_review = plan_followup.name if self.execution_mode == "C" else reflect_goal.name
             if self.execution_mode == "E" and (boundary or (len(calls) > 1 and name in {plan_subtasks.name, submit_subtask.name, revise_subtask.name})):
                 results.append(ToolMessage(name=name, tool_call_id=call["id"], status="error", content="Submit a plan boundary alone."))
@@ -1508,7 +1536,14 @@ class DynamicToolAgent:
         if problem and reference or (direct or visual) and not source:
             return {"waiting_goal": query, "completion_status": "waiting_for_user",
                     "messages": [AIMessage(content=problem or "请提供要查看的视频文件名或路径。")]}
-        mode = "direct" if direct else "plan" if self.execution_mode == "E" or re.search(r"交付项|分步骤|制定计划|step.by.step", query, re.I) else "react"
+        if direct:
+            mode = "direct"
+        elif self.execution_mode == "E" and frame_request(query):
+            mode = "frame"
+        elif needs_plan(query):
+            mode = "plan"
+        else:
+            mode = "react"
         names = list(self.tool_map)
         if self.enable_retrieval:
             hint = "get_video_info" if direct else query
@@ -1551,11 +1586,83 @@ class DynamicToolAgent:
         call = {"id":str(uuid4()), "name":"get_video_info", "args":{"video_path":path}}
         return {"messages":[AIMessage(content="", tool_calls=[call])]}
 
+    def control_progress(self, state):
+        active = state.get("active_task_id")
+        plan = state.get("subtask_plan", [])
+        current = next((row for row in plan if row["id"] == active), None)
+        if current is None:
+            return {}
+        pending = current["status"] == "pending"
+        stalled = state.get("stalled_steps", 0) >= self.max_stalled
+        exhausted = state.get("subtask_calls", 0) >= 2 * self.max_stalled
+        if pending and (stalled or exhausted):
+            action = submit_subtask.name
+            args = dict(task_id=active, outcome="blocked", evidence=[],
+                        finding="当前执行尝试达到停滞或轮次上限", open_question=current["acceptance"])
+        elif not pending and (stalled or state.get("replans", 0) >= self.max_replans):
+            action = revise_subtask.name
+            args = dict(task_id=active, decision="defer", reason="重规划停滞或重试预算已耗尽")
+        else:
+            return {}
+        plan, active = transition(action, args, plan, active, state.get("evidence_bank", {}))
+        versions = state.get("plan_versions", [])
+        event = dict(version=len(versions)+1, action=action, active_task_id=active, arguments=args)
+        self.resource_tracker.record("progress_control", **event)
+        return dict(subtask_plan=plan, active_task_id=active, subtask_calls=0,
+                    stalled_steps=0, plan_versions=[*versions, event])
+
+    def build_execution_graph(self, builder):
+        def phase(state):
+            if state.get("task_mode") in {"direct", "frame", "react"}:
+                return state["task_mode"]
+            plan = state.get("subtask_plan", [])
+            if not plan:
+                return "planner"
+            active = state.get("active_task_id")
+            if not active:
+                return "report"
+            current = next(step for step in plan if step["id"] == active)
+            return "executor" if current["status"] == "pending" else "replanner"
+
+        def after_model(state):
+            if state.get("completion_status") in {"ground", "subtask_continue", "revise_delivery"}:
+                return "progress"
+            return tools_condition(state)
+
+        builder.add_node("prepare_task", self.prepare_task)
+        builder.add_edge(START, "prepare_task")
+        builder.add_conditional_edges("prepare_task", lambda s: END if s.get("completion_status") == "waiting_for_user" else "progress", [END, "progress"])
+        builder.add_node("progress", self.control_progress)
+        phases = ["direct", "frame", "react", "planner", "executor", "replanner", "report"]
+        def dispatch(state):
+            if phase(state) == "replanner" and state.get("replans", 0) >= self.max_replans:
+                return "progress"
+            return phase(state)
+
+        builder.add_conditional_edges("progress", dispatch, [*phases, "progress"])
+        for name in phases:
+            builder.add_node(name, partial(self.agent_node, phase=name))
+            builder.add_conditional_edges(name, after_model, ["progress", "tools", END])
+        builder.add_node("tools", self.execute_node)
+        builder.add_conditional_edges("tools", self.route_after_tools, {
+            "agent": "progress", "partial": "partial", "use_evidence": "use_evidence",
+            "infrastructure_failure": "infrastructure_failure"})
+        builder.add_node("partial", lambda s: self.partial_result(s, s["completion_status"]))
+        builder.add_node("use_evidence", lambda s: {"index_unavailable": True, "completion_status": "running"})
+        builder.add_edge("use_evidence", "progress")
+        builder.add_node("infrastructure_failure", self.infrastructure_failure)
+        builder.add_edge("infrastructure_failure", END)
+        builder.add_edge("partial", END)
+        return builder.compile(checkpointer=self.checkpointer)
+
     def build_graph(self):
 
         builder = StateGraph(
             ToolAgentState
         )
+
+        if self.execution_mode == "E":
+            return self.build_execution_graph(builder)
 
         builder.add_node(
             "agent",
@@ -1632,7 +1739,7 @@ class DynamicToolAgent:
             "configurable": {
                 "thread_id": self.thread_id
             },
-            "recursion_limit": 2 * self.max_llm + 5
+            "recursion_limit": 4 * self.max_llm + 12
         }
 
         task_id = (
@@ -1640,6 +1747,7 @@ class DynamicToolAgent:
                 query=user_input,
 
                 metadata={
+                    "execution_mode": self.execution_mode,
                     "tool_binding_mode":self.binding_mode.value,
                     "enable_retrieval": (
                         self.enable_retrieval

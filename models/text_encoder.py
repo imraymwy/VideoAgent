@@ -38,7 +38,7 @@ class TextEncoder:
             max_retries=2
         )
 
-    def encode(self, texts):
+    def encode(self, texts, *, usage_log=None):
 
         if not texts:
             raise ValueError("文本列表不能为空")
@@ -61,6 +61,9 @@ class TextEncoder:
                 dimensions=self.dimension,
                 encoding_format="float"
             )
+
+            if usage_log is not None:
+                usage_log.append(response.usage.model_dump() if response.usage else None)
 
             items = sorted(
                 response.data,

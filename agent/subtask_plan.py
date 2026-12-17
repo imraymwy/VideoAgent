@@ -12,7 +12,7 @@ class Step(BaseModel):
     id: TodoText
     requirement: TodoText
     acceptance: TodoText
-    temporal: bool = Field(default=False, description="True when acceptance depends on identity, change or causal connections across time.")
+    temporal: bool = Field(default=False, description="True only for claims about continuity, transitions or causality across time. Use false for a timestamped frame or a descriptive comparison of independent snapshots.")
 
 
 class Plan(BaseModel):
@@ -57,8 +57,7 @@ class TemporalSupport(BaseModel):
 def check_temporal_support(result, current, bank):
     cited = {eid: bank[eid] for eid in result["evidence"]}
     observations = observations_in_window(cited)
-    times = {row["seconds"] for row in observations.values()}
-    if not current.get("temporal") and len(times) < 2 and not result["temporal_support"]:
+    if not current.get("temporal") and not result["temporal_support"]:
         return
     support = result["temporal_support"]
     if not support:
@@ -81,8 +80,8 @@ def submit_subtask(task_id: str, outcome: Literal["supported", "partially_suppor
 
 
 @tool
-def revise_subtask(task_id: str, decision: Literal["retry", "defer"], reason: str, next_action: str = "", remaining_question: str = "") -> str:
-    """Review the returned observations. Retry with a different action or defer with a reason. If the original question rests on an incorrect premise, replace it with the precise remaining_question."""
+def revise_subtask(task_id: str, decision: Literal["retry", "defer"], reason: str, next_action: str = "", remaining_question: str = "", revised_acceptance: str = "", revised_temporal: bool | None = None) -> str:
+    """Review the returned observations. Retry with a different action or defer with a reason. On retry, correct a mistaken criterion with revised_acceptance and revised_temporal while preserving the original deliverable. Reuse verified evidence if it meets the corrected criterion."""
     return "Revision requested"
 
 
@@ -136,8 +135,19 @@ def transition(name, args, plan, active, bank):
         raise ValueError("A revision needs a recorded blocker and reason")
     if revision["decision"] == "retry":
         action = revision["next_action"].strip()
-        if not action or action == current.get("next_action"):
+        criterion = revision["revised_acceptance"].strip()
+        corrected = bool(criterion and (criterion != current["acceptance"] or
+                         revision["revised_temporal"] not in (None, current.get("temporal", False))))
+        if revision["revised_temporal"] is not None and not criterion:
+            raise ValueError("Describe the revised acceptance criterion")
+        if not action or (action == current.get("next_action") and not corrected):
             raise ValueError("Specify a different next action")
+        if corrected:
+            revision["previous_acceptance"] = current["acceptance"]
+            revision["previous_temporal"] = current.get("temporal", False)
+            current.update(acceptance=criterion, open_question="")
+            if revision["revised_temporal"] is not None:
+                current["temporal"] = revision["revised_temporal"]
         current.update(status="pending", next_action=action)
     else:
         current["status"] = "deferred"

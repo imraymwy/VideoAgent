@@ -21,6 +21,11 @@ def verified_inputs(messages):
         result = parse_tool_result(message.content) or {}
         if message.name == "search_video":
             rows = result.get("results", [])
+        elif message.name == "retrieve_video_frames":
+            for row in result.get("candidates", []):
+                if row.get("image_path") and row.get("seconds") is not None:
+                    frames.setdefault(row["image_path"], row["seconds"])
+            continue
         elif message.name == "extract_frames":
             rows = result.get("frames", [])
         elif message.name == "extract_frame_at_timestamp":

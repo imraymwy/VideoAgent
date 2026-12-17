@@ -1,5 +1,6 @@
 **
 !Dockerfile
+!requirements.txt
 !requirements-docker.txt
 !requirements_snapshot.txt
 !agent/

@@ -2,6 +2,9 @@
 import os
 import json
 import base64
+import io
+from PIL import Image
+from config.visual import MAX_SIDE
 from pathlib import Path
 import time
 from dotenv import load_dotenv
@@ -86,11 +89,15 @@ class VLMClient:
 
         path = Path(image_path)
 
-        with path.open("rb") as f:
-
-            encoded = base64.b64encode(
-                f.read()
-            ).decode("utf-8")
+        with Image.open(path) as image:
+            if max(image.size) > MAX_SIDE:
+                image.thumbnail((MAX_SIDE, MAX_SIDE), Image.Resampling.LANCZOS)
+                buffer = io.BytesIO()
+                image.convert("RGB").save(buffer, format="JPEG", quality=90)
+                raw = buffer.getvalue()
+            else:
+                raw = path.read_bytes()
+        encoded = base64.b64encode(raw).decode("ascii")
 
         return (
             f"data:image/jpeg;base64,{encoded}"
@@ -127,6 +134,46 @@ class VLMClient:
             pass
 
         return None
+
+    def analyze_clip(self, path, question):
+        url = "data:video/mp4;base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+        started = time.monotonic()
+        result = self.client.chat.completions.create(
+            model=self.model, temperature=0.1, max_tokens=650,
+            messages=[{"role": "system", "content": "Describe only visible evidence in this silent clip. "
+                       "Return JSON with status observed or uncertain and a string observation. "
+                       "Use the language of the question."},
+                      {"role": "user", "content": [{"type": "video_url", "video_url": {"url": url}},
+                                                   {"type": "text", "text": question}]}])
+        choice = result.choices[0]
+        return {"model": result.model, "request_id": result.id, "finish_reason": choice.finish_reason,
+                "provider_response": choice.message.content,
+                "structured_answer": self.parse_response(choice.message.content),
+                "usage": result.usage.model_dump() if result.usage else {},
+                "model_latency_seconds": time.monotonic() - started}
+
+    def select_panels(self, images, question):
+        """Find relevant source panels; their labels and times are resolved by the caller."""
+        content = [{"type": "image_url", "image_url": {"url": self.encode_image(i["image_path"])}}
+                   for i in images]
+        content.append({"type": "text", "text": question})
+        started = time.monotonic()
+        result = self.client.chat.completions.create(
+            model=self.model, temperature=0.1, max_tokens=650,
+            messages=[{"role":"system","content":
+                "Select candidate panels from these chronological, numbered contact sheets. "
+                "For character inventories choose clear ensemble shots and distinguishing appearances; "
+                "prefer simultaneous appearances over separate shots of similar individuals. "
+                "For events find the actual mechanism, who is beside it and what changes. "
+                "Flight alone is weak evidence: consider alternative setups, including earlier scenes. "
+                "Rank the clearest evidence of the initiating mechanism first for event questions. Select up to eight useful, diverse panels. Only copy visible numeric panel IDs. "
+                'Return JSON {"panels":[{"id":1,"cue":"brief directly visible feature"}]}. '
+                "These are leads for close inspection. Do not give a final answer."},
+                {"role":"user","content":content}],
+        )
+        return {**(self.parse_response(result.choices[0].message.content) or {}),
+                "usage": result.usage.model_dump() if result.usage else {}, "model": result.model,
+                "request_id": result.id, "model_latency_seconds": time.monotonic() - started}
 
     def analyze(self, images, question):
 
@@ -210,7 +257,8 @@ class VLMClient:
         )
 
         return {
-            "model": self.model,
+            "model": response.model,
+            "request_id": response.id,
             "answer": raw_answer,
             "structured_answer": structured_answer,
             "finish_reason": choice.finish_reason,

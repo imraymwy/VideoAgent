@@ -8,7 +8,7 @@ EXT = r"\.(?:mp4|mov|avi|mkv|webm)"
 REFERENCE = re.compile(r"""(?:[^\s"'，。？！,?!]+[ ]+)*[^\s"'，。？！,?!]+""" + EXT, re.I)
 SHORT_NUMERIC_FORMAT = re.compile(r"(?:请)?(?:仅|只)(?:需)?(?:回答|输出|返回|给出)(?:数字|数值)(?:和单位|及单位|与单位)?[。.!！]?$")
 FIELDS = {
-    "duration_seconds": r"时长|多久|多长时间|duration|how long",
+    "duration_seconds": r"时长|多久|多长(?:时间)?|duration|how long",
     "fps": r"帧率|fps|frame rate",
     "resolution": r"分辨率|resolution",
     "frame_count": r"总帧数|多少帧|frame count|how many frames",
@@ -26,6 +26,16 @@ def metadata_fields(text):
     return fields if not remainder else []
 
 
+def needs_plan(query):
+    """Route multi-deliverable requests and work that spans events or stages."""
+    return bool(re.search(
+        r"交付项|分步骤|制定计划|分别|对比|比较|先.{1,100}(?:再|然后)|并(?:且|统计|说明|分析|描述|给出)"
+        r"|逐(?:项|段|帧)|全片|全过程|时间线|因果|变化过程|深入分析|综合分析|总结.{0,8}(?:剧情|视频)"
+        r"|\b(?:step.by.step|compare|timeline|throughout|both|and then|comprehensive)\b"
+        r"|\band\s+(?:the\s+)?(?:duration|identify|compare|describe|explain|report|count)\b",
+        query, re.I))
+
+
 def resolve(text, active="", records=()):
     match = REFERENCE.search(text)
     if not match:
@@ -34,6 +44,10 @@ def resolve(text, active="", records=()):
             return "", ""
     else:
         name = re.sub(r"^(?:就是|文件名是|文件是)\s*", "", match.group().strip())
+        # A prose prefix may precede a project-relative path containing spaces.
+        rooted = re.search(r"(?:^|\s)(data/videos/.+)$", name)
+        if rooted:
+            name = rooted[1]
     path = Path(name)
     if path.parts[:2] == ("data", "videos"):
         path = PROJECT_ROOT / path
